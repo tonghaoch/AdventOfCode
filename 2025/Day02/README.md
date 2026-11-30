@@ -1,0 +1,7 @@
+[Advent of Code 2025, Day 2](https://adventofcode.com/2025/day/2)
+
+For an ID of length `L`, a repeated block must have a width `w` that divides `L`. Repeating a block with numeric value `b` produces `b × F`, where `F = (10^L − 1) / (10^w − 1)`. Dividing the range endpoints by `F`, rounding inward, gives the possible block values. Intersect these with the `w`-digit numbers to exclude leading zeros. The remaining values are consecutive, so one arithmetic-series sum, multiplied by `F`, gives their total contribution.
+
+**Part 1** needs only `w = L/2` for even lengths. **Part 2** considers every proper divisor of `L`, but the same ID can match several widths. To count it once, group IDs by their *shortest* repeating width. Every matching width is a multiple of the shortest: both are rotations that leave the digit string unchanged, so their greatest common divisor is also such a rotation and cannot be smaller than the shortest width. Thus, processing widths in increasing order, subtract the already computed groups for proper divisors of the current width. What remains belongs to this width alone.
+
+For `R` ranges and at most `D` digits per endpoint, part 1 uses `O(RD)` arithmetic operations. A conservative bound for part 2 is `O(RD³)`: at most `D` lengths, `D` candidate widths per length, and `D` earlier widths per candidate. Neither part scans individual IDs. The calculation stores `O(D)` numeric entries beyond input parsing and uses BigInt for exact sums and bounds.
