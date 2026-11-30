@@ -1,5 +1,6 @@
 import { load } from 'cheerio';
 import { aocNetworkError } from './network-error.js';
+import { completedEventYear } from './finale.js';
 
 export function parseCalendar(html, year) {
   const $ = load(html);
@@ -14,18 +15,22 @@ export function parseCalendar(html, year) {
 export function parsePuzzle(html) {
   const $ = load(html);
   const articles = $('article.day-desc').toArray().map(el => $.html(el));
-  if (!articles.length) throw new Error('No puzzle found; check release date and login.');
   const main = $('main').text();
+  const eventYear = completedEventYear(main);
+  if (!articles.length && eventYear === null) throw new Error('No puzzle found; check release date and login.');
   const answers = [];
   $('main p').each((_, el) => {
     if ($(el).text().includes('Your puzzle answer was')) answers.push($(el).find('code').text());
   });
-  const complete = /Both parts of this puzzle are complete|You have completed every puzzle/.test(main);
-  return { articles, answers, complete };
+  const complete = eventYear !== null || /Both parts of this puzzle are complete|You have completed every puzzle/.test(main);
+  return { articles, answers, complete, ...(eventYear !== null ? { eventYear } : {}) };
 }
 
 export function parseSubmission(html) {
-  const text = load(html)('main article').text().trim();
+  const $ = load(html);
+  const text = ($('main article').text() || $('main').text()).trim();
+  const eventYear = completedEventYear(text);
+  if (eventYear !== null) return { status: 'event_complete', eventYear, text };
   const units = { h: 3600, m: 60, s: 1 };
   let seconds = 0;
   for (const m of text.matchAll(/(\d+)\s*(h|m|s)(?:\b|inute|econd|our)/g)) seconds += Number(m[1]) * units[m[2]];

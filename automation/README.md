@@ -45,7 +45,7 @@ npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
 - Without `--commit`, generated artifacts are still copied into the solution directory once AoC confirms the day is complete, but no commit is created.
 - Defaults: three cumulative Pi attempts per part, 600 seconds per call, and 30 seconds each for tests and solution execution. Batch mode stops at the first failure.
 - Wrong answers pause execution until the stored account-wide cooldown expires. Switching days does not bypass it.
-- Final-star interactions may require manual completion; the tool does not guess special submission contents.
+- Final-star actions are separate from computational parts. Known finales (2015-2024 Day 25 and 2025 Day 12) generate and submit only Part 1, which can be published immediately after acceptance. Claim the final star on AoC manually, then rerun to record completion. Unknown event schedules require metadata review before relying on automated finale handling.
 
 ## Artifact and language contract
 
@@ -121,6 +121,29 @@ Environment variables apply only to the current terminal and newly launched chil
 - `.aoc/run.lock` prevents concurrent runs. After a crash, confirm the old process has exited before removing a stale lock.
 - Git stages only `solution.js`, `solution.test.js`, and `README.md`, never `git add .`. Automatic commits disable hooks and do not push. If a commit fails after copying files, they remain for review; user changes are not automatically removed or rolled back.
 - Already-solved days with no generated artifacts are skipped rather than given fabricated solutions or empty commits.
+
+## Final-star recovery and year-end audit
+
+Final-day metadata lives in `automation/finale.js`; the latest released day is never assumed to be the finale. The parser recognizes event-wide congratulations separately from numeric answer acceptance, and checks the event year. Final-star status is stored in `state.finalStar`, not counted as a second computational problem. If a completion-only page omits Part 1's answer, the runner can retain matching accepted-answer evidence from the prior authenticated snapshot; otherwise it refuses publication rather than skipping verification.
+
+For legacy runs that already received a successful final-star response but failed to recognize it, first review and install Part 1-only solution files, then recover from that stored response:
+
+```sh
+node automation/recover-final.js --cache .aoc/ACCOUNT_HASH --year 2025 --day 12
+```
+
+This explicit offline repair requires matching year-specific completion text and consistent Part 1 acceptance evidence. It backs up `state.json` and `puzzle.json`, archives any legacy final-star pending record, and revalidates the reviewed Part 1 code against the real input. Evidence is labeled `stored_submission_response`, not presented as a fresh online check. It performs no network request, model call, answer submission, or Git commit. Original model artifacts and feedback remain preserved. A lock prevents it from racing a normal solve run.
+
+A clean worktree alone does not prove all solutions have been committed or pushed. Inspect all three layers with:
+
+```sh
+git fetch origin
+node automation/audit-year.js --cache .aoc/ACCOUNT_HASH --year 2025
+```
+
+The audit is read-only and compares cached completion, required solution files, current file contents in `HEAD`, and the last-fetched `origin/master`. It reports missing days, pending submissions, local commits, remote content matches, and ahead/behind counts without exposing answers or cookies. It does not contact AoC or automatically fetch Git refs. Check `completionEvidence` to distinguish live-derived cached state from offline recovery.
+
+See the [2025 production retrospective](../benchmarks/2025-production-retrospective.md) for the completed run and its measurement limitations.
 
 ## Security boundaries and limitations
 

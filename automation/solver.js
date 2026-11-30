@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
+import { isFinalDay, recordFinalStar } from './finale.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
-  generateImpl = generate, verifyImpl = verify, publishImpl = publish }) {
+  generateImpl = generate, verifyImpl = verify, publishImpl = publish, completionEvidence = 'authenticated_puzzle_page' }) {
   const dir = path.join(cache, String(year), String(day));
   const work = path.join(dir, 'work');
   await mkdir(dir, { recursive: true });
@@ -11,6 +12,14 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   const state = await jsonRead(stateFile, { parts: {} });
   const save = () => jsonWrite(stateFile, state);
   let puzzle = await client.puzzle(year, day);
+  const finale = isFinalDay(year, day);
+  const computationalParts = finale ? 1 : 2;
+  if (puzzle.eventYear !== undefined && puzzle.eventYear !== year) throw new Error('Completion page belongs to a different event year.');
+  if (finale && puzzle.complete && !puzzle.answers.length) {
+    const previous = await jsonRead(path.join(dir, 'puzzle.json'), null);
+    if (!state.parts[1]?.correct || !previous?.answers?.[0] || previous.answers[0] !== state.parts[1].candidate) throw new Error('Missing accepted answers for final code verification; cached snapshot preserved.');
+    puzzle = { ...puzzle, answers: previous.answers.slice(0, 1), acceptedAnswerSource: 'previous_authenticated_snapshot' };
+  }
   await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
   let input;
   try { input = await readFile(path.join(dir, 'input.txt'), 'utf8'); }
@@ -19,7 +28,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     input = await client.input(year, day);
     await writeFile(path.join(dir, 'input.txt'), input, { mode: 0o600 });
   }
-  for (let part = 1; part <= 2; part++) {
+  for (let part = 1; part <= computationalParts; part++) {
     const p = state.parts[part] ??= { attempts: 0, wrong: [] };
     if (puzzle.answers[part - 1] !== undefined || puzzle.complete) {
       p.correct = true;
@@ -109,13 +118,20 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     }
     if (!accepted) throw new Error(`Day ${day} part ${part}: attempt limit reached. Increase --attempts explicitly to allow further work.`);
   }
-  if (puzzle.complete || puzzle.answers.length >= 2) {
+  if (finale) {
+    recordFinalStar(state, puzzle.complete, completionEvidence);
+    await save();
+    if (!puzzle.complete) console.log(`Day ${day}: all computational parts complete. Claim the final star on AoC manually, then rerun to confirm; no model or answer POST is used for this step.`);
+  }
+  if (puzzle.complete || puzzle.answers.length >= computationalParts) {
+    if (puzzle.answers.length < computationalParts) throw new Error('Missing accepted answers for final code verification; nothing published.');
     // Prefer the current published files over stale cached prose, but still verify
     // their code against online answers. Never replace later human edits from cache.
-    const published = state.published ? await readPublishedArtifacts(root, year, day) : null;
+    const published = state.published || finale ? await readPublishedArtifacts(root, year, day) : null;
+    if (finale && state.artifacts && state.artifactPart === 2 && !published) throw new Error('Legacy final-star solver artifacts require manual review. Supply reviewed Part 1-only files before publishing.');
     if (published || state.artifacts) {
       await saveArtifacts(work, published ?? state.artifacts);
-      for (let part = 1; part <= puzzle.answers.length; part++) {
+      for (let part = 1; part <= computationalParts; part++) {
         if (await verifyImpl(work, input, part) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
       }
       await publishImpl(root, year, day, work, commit);

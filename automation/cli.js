@@ -7,6 +7,8 @@ import { AocClient } from './aoc.js';
 import { ensureClean } from './runtime.js';
 import { solveDay } from './solver.js';
 import { diagnoseDay } from './doctor.js';
+import { auditYear } from './audit-year.js';
+import { isFinalDay } from './finale.js';
 
 const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- solve --year 2024 --day 12
@@ -74,6 +76,11 @@ async function main() {
     for (const target of values.pending ? days : [day]) await solveDay({
       root, cache, client, year, day: target, submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
     });
+    if (values.pending && days.some(target => isFinalDay(year, target))) {
+      const audit = await auditYear({ root, cache, year });
+      console.log('Year-end audit (cached site state and last-fetched remote refs):');
+      console.log(JSON.stringify({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind }, null, 2));
+    }
   } finally { await lock.close(); await unlink(lockPath); }
 }
 main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = 1; });
