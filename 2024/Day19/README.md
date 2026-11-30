@@ -1,0 +1,7 @@
+[Advent of Code 2024, Day 19](https://adventofcode.com/2024/day/19)
+
+Store the patterns in a trie, marking the node at the end of each pattern. For part 2, `prefixes[i]` counts the arrangements that build exactly the first `i` colors of a design. Start with `prefixes[0] = 1n`: there is one way to build the empty prefix.
+
+Process positions from left to right. From each reachable `start`, follow the design through the trie. Whenever a complete pattern ends at position `end` (exclusive), add `prefixes[start]` to `prefixes[end]`. Continue the walk because a longer pattern may also match. Each arrangement has a unique last pattern and preceding prefix, so these additions count it exactly once. Sum the final entries across designs using `BigInt`. Part 1 only needs reachability: mark each matching endpoint instead of adding counts, and count the design once as soon as its end is reached.
+
+**Complexity:** Let `S` be the total pattern length, `L` the longest pattern length, `D` the total design length, and `N` the longest design length. Building the trie takes `O(S)` time. Each design position requires at most `L` successful trie steps and one failed lookup, giving `O(S + D(L + 1))` operations overall. Beyond the parsed input, the algorithm uses `O(S)` trie nodes and `O(N)` prefix entries. For part 2, the storage and addition cost of each count also depend on its bit length.
