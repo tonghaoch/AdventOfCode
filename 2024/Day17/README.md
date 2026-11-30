@@ -1,0 +1,9 @@
+## Algorithm
+For [Day 17](https://adventofcode.com/2024/day/17), both parts use the same interpreter. Registers use `BigInt` so shifts and XOR preserve all bits. Part 1 collects output digits and joins them with commas. Part 2 compares each digit directly with the required suffix, rejecting a mismatch immediately and checking the output length at halt.
+
+The reverse search uses the structure of the puzzle's loop: each iteration emits one digit and removes one octal digit from `A`. Later iterations do not need any `B` or `C` state left by the first iteration. Thus, for a positive prefix `p`, starting with `8*p + d` leaves `p` after one iteration, and the remaining output is exactly what `p` produces. The first output can depend on more than `d`, so the interpreter checks it rather than assuming it equals `d`.
+
+Start by testing single octal digits against the last required output. For each matching prefix, append one low digit and test against the suffix extended one position to the left. This retains the high-digit prefixes of every solution. At full depth the comparison covers the entire program. Trying digits from `0` to `7` in depth-first order visits equal-length digit sequences in numeric order, so the first positive full match is the minimum.
+
+## Complexity
+Counting register operations as unit cost, part 1 takes `O(P + T)` time and `O(P + K)` space for `P` program words, `T` executed instructions and `K` output digits. Part 2 takes `O(P + N*Tmax)` time for `N` tested candidates and at most `Tmax` instructions per test. The search can be exponential in `P`, but suffix mismatches prune whole subtrees. It uses `O(P)` stack frames and stores no candidate frontier. In bit terms, prefixes can occupy `O(P)` bits each, and register operation costs depend on their widths.
