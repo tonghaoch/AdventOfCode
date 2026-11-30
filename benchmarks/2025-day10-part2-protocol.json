@@ -1,0 +1,20 @@
+{
+  "id": "2025-day10-part2-v1",
+  "datasetVersion": "2025-v3",
+  "year": 2025,
+  "developmentDays": [1, 3, 5, 8, 10, 12],
+  "holdoutDays": [2, 4, 6, 7, 9, 11],
+  "pilotDays": [10],
+  "pilotParts": [2],
+  "excludedParts": ["12-2"],
+  "provider": "github-copilot",
+  "model": "gpt-6.2-astra",
+  "thinking": "high",
+  "arms": ["single", "selftest"],
+  "maxSelfTestsPerSession": 3,
+  "maxSessions": 2,
+  "maxModelTurns": 5,
+  "sessionTimeoutMs": 240000,
+  "totalTimeoutMs": 600000,
+  "notes": "Only previously data-blocked Day 10 Part 2. Fresh protocol and dataset; no retry or replacement of earlier results. Same worker, model and per-session limits as 2025-dev-v1. Hidden answers never used as model feedback."
+}

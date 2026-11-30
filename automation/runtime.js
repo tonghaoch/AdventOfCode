@@ -1,0 +1,104 @@
+import { spawn } from 'node:child_process';
+import { readFile, writeFile, mkdir, rename, lstat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+export const files = ['solution.js', 'solution.test.js', 'README.md'];
+export const worker = fileURLToPath(new URL('./pi-worker.js', import.meta.url));
+export function safeEnv(forPi = false) {
+  if (forPi) return Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AOC_|^NODE_OPTIONS$|^NODE_PATH$/i.test(key)));
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|SystemRoot|WINDIR|TEMP|TMP|PATHEXT)$/i.test(key)));
+}
+export function execute(command, args, { cwd, input = '', timeout = 30000, env = safeEnv(), maxBuffer = 2_000_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let out = '', err = '', failure;
+    const timer = setTimeout(() => { failure = new Error('Process timeout.'); child.kill(); }, timeout);
+    child.on('error', e => { clearTimeout(timer); reject(e); });
+    for (const [stream, isError] of [[child.stdout, false], [child.stderr, true]]) stream.on('data', data => {
+      if (isError) err += data; else out += data;
+      if (out.length + err.length > maxBuffer) { failure = new Error('Process output limit exceeded.'); child.kill(); }
+    });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (failure || code !== 0) reject(failure || new Error(`Process failed (${code}): ${(err || out).slice(-8000)}`));
+      else resolve(out);
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+export async function jsonRead(file, fallback) {
+  try { return JSON.parse(await readFile(file, 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
+}
+export async function jsonWrite(file, value) {
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  await rename(`${file}.tmp`, file);
+}
+export function parseArtifacts(text) {
+  const clean = text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+  const value = JSON.parse(clean);
+  for (const key of ['solution', 'tests', 'explanation']) {
+    if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 200000) throw new Error(`Invalid artifact: ${key}`);
+  }
+  return value;
+}
+export async function generate(task, timeout) {
+  return parseArtifacts(await execute(process.execPath, [worker], {
+    input: JSON.stringify(task), timeout, env: safeEnv(true),
+  }));
+}
+export async function saveArtifacts(dir, artifacts) {
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'package.json'), '{"type":"module"}\n');
+  for (const [i, value] of [artifacts.solution, artifacts.tests, artifacts.explanation].entries()) await writeFile(path.join(dir, files[i]), value);
+}
+export async function runTests(dir) {
+  // Node permissions reduce accidental filesystem/process access, NOT an OS sandbox.
+  const permissions = ['--permission', `--allow-fs-read=${dir}`];
+  const report = await execute(process.execPath, [...permissions, '--test', '--test-isolation=none', '--test-reporter=tap', 'solution.test.js'], { cwd: dir });
+  const namedTests = [...report.matchAll(/^# Subtest: (.+)$/gm)].map(m => m[1].trim());
+  if (!/# pass [1-9]\d*/.test(report) || !/# fail 0\b/.test(report) || !namedTests.some(name => name !== 'solution.test.js')) throw new Error('No passing tests found.');
+  return report;
+}
+export async function verify(dir, input, part) {
+  await runTests(dir);
+  const permissions = ['--permission', `--allow-fs-read=${dir}`];
+  const script = `import { solve } from './solution.js'; let input=''; for await(const c of process.stdin) input+=c; const a=await solve(input,${part}); if(typeof a==='number'&&!Number.isSafeInteger(a)) throw Error('Unsafe numeric answer'); if(!['number','bigint','string'].includes(typeof a)) throw Error('Invalid answer type'); process.stdout.write(String(a));`;
+  const answer = (await execute(process.execPath, [...permissions, '--input-type=module', '-e', script], { cwd: dir, input })).trim();
+  if (!answer || answer.length > 200 || /\s/.test(answer)) throw new Error('Answer must be a single nonempty token, at most 200 characters.');
+  return answer;
+}
+export function git(root, args) { return execute('git', args, { cwd: root }); }
+export async function ensureClean(root) {
+  if ((await git(root, ['status', '--porcelain'])).trim()) throw new Error('Git worktree is not clean. Commit/stash existing work before using --commit.');
+}
+export async function publish(root, year, day, work, commit) {
+  const relative = `${year}/Day${String(day).padStart(2, '0')}`;
+  const dest = path.join(root, relative);
+  // Refuse symlinks in destination paths, and never overwrite pre-existing JS work.
+  for (const p of [path.join(root, String(year)), dest]) {
+    try { if ((await lstat(p)).isSymbolicLink()) throw new Error(`Symlink destination refused: ${p}`); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
+  const content = await Promise.all(files.map(f => readFile(path.join(work, f), 'utf8')));
+  for (let i = 0; i < files.length; i++) {
+    try {
+      const target = path.join(dest, files[i]);
+      if ((await lstat(target)).isSymbolicLink() || await readFile(target, 'utf8') !== content[i]) throw new Error(`Refusing to overwrite ${target}; artifacts remain in .aoc.`);
+    } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
+  if (commit) await ensureClean(root);
+  await mkdir(dest, { recursive: true });
+  for (let i = 0; i < files.length; i++) await writeFile(path.join(dest, files[i]), content[i]);
+  if (commit) {
+    const paths = files.map(f => `${relative}/${f}`);
+    const changed = (await git(root, ['status', '--porcelain', '--', ...paths])).trim();
+    if (changed) {
+      await git(root, ['add', '--', ...paths]);
+      await git(root, ['-c', 'core.hooksPath=/dev/null', 'commit', '--only', '-m', `feat(aoc): solve ${year} day ${String(day).padStart(2, '0')} in JavaScript`, '--', ...paths]);
+    }
+  }
+}

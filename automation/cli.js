@@ -1,0 +1,79 @@
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { mkdir, open, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { AocClient } from './aoc.js';
+import { ensureClean } from './runtime.js';
+import { solveDay } from './solver.js';
+import { diagnoseDay } from './doctor.js';
+
+const help = `AoC + Pi (Node.js 24.11+)
+  npm run aoc -- solve --year 2024 --day 12
+  npm run aoc -- solve --year 2024 --day 12 --submit --commit
+  npm run aoc -- solve --year 2024 --pending --submit --commit
+  npm run aoc -- doctor --year 2025 --day 1
+
+Required environment: AOC_SESSION, AOC_USER_AGENT (include contact URL/email).
+Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without extensions/tools.
+--attempts N       Maximum cumulative attempts per part (default 3)
+--timeout N        Timeout in seconds per Pi invocation (default 600)
+--submit           Permit real AoC answer submissions
+--retry-uncertain  Explicitly authorize one retry of a saved uncertain candidate;
+                   requires --submit and --day, rechecks online state and local code
+--commit           Commit completed solutions locally; requires --submit and clean Git
+--pending          Visit all released days; skip solved parts and recover local artifacts
+doctor performs a read-only authenticated GET and prints status without cookie/answers.
+No push is performed. Unknown submission results stop for manual reconciliation.
+Generated code runs with Node permissions, NOT an OS sandbox. See automation/README.md.
+`;
+
+async function main() {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+    year: { type: 'string' }, day: { type: 'string' }, pending: { type: 'boolean' },
+    submit: { type: 'boolean' }, commit: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+    'retry-uncertain': { type: 'boolean' },
+    attempts: { type: 'string', default: '3' }, timeout: { type: 'string', default: '600' },
+  } });
+  if (values.help || !positionals.length) return console.log(help);
+  if (positionals.length !== 1 || !['solve', 'doctor'].includes(positionals[0])) throw new Error('Expected command: solve or doctor. Use --help.');
+  const doctor = positionals[0] === 'doctor';
+  if (doctor && (values.submit || values.commit || values.pending || values['retry-uncertain'] || !values.day)) throw new Error('doctor requires --year and --day; --submit, --commit and --pending are not allowed.');
+  const year = Number(values.year), day = Number(values.day);
+  const attempts = Number(values.attempts), timeout = Number(values.timeout) * 1000;
+  if (!Number.isInteger(year) || year < 2015 || year > new Date().getUTCFullYear()) throw new Error('Invalid year.');
+  if (!!values.day === !!values.pending) throw new Error('Specify exactly one of --day or --pending.');
+  if (values.day && (!Number.isInteger(day) || day < 1 || day > 25)) throw new Error('Invalid day.');
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20 || !Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 3600000) throw new Error('Invalid attempts (1–20) or timeout (1–3600 seconds).');
+  if (values.commit && !values.submit) throw new Error('--commit requires --submit.');
+  if (values['retry-uncertain'] && (!values.submit || !values.day || values.pending)) throw new Error('--retry-uncertain requires --submit and a single --day.');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const session = process.env.AOC_SESSION;
+  const client = new AocClient({ session, userAgent: process.env.AOC_USER_AGENT,
+    onRedirect: ({ status, fromMethod, nextMethod }) => console.log(`AoC HTTP ${status}: ${fromMethod} -> same-origin HTTPS ${nextMethod} (answer POST not replayed)`),
+  });
+  // Do not expose the cookie to Pi, even through inherited environment variables.
+  delete process.env.AOC_SESSION;
+  const account = createHash('sha256').update(session).digest('hex').slice(0, 16);
+  const cache = path.join(root, '.aoc', account);
+  if (doctor) {
+    console.log('Checking AoC login and completion via GET only; no model or submission.');
+    console.log(JSON.stringify(await diagnoseDay({ client, cache, year, day }), null, 2));
+    return;
+  }
+  await mkdir(cache, { recursive: true });
+  const lockPath = path.join(root, '.aoc', 'run.lock');
+  let lock;
+  try { lock = await open(lockPath, 'wx', 0o600); }
+  catch (e) { if (e.code === 'EEXIST') throw new Error('Another run holds .aoc/run.lock. After a crash, verify no run is active before removing it.'); throw e; }
+  try {
+    await lock.writeFile(String(process.pid));
+    if (values.commit) await ensureClean(root);
+    const days = await client.calendar(year);
+    if (values.day && !days.includes(day)) throw new Error('Requested day is not released or not found.');
+    for (const target of values.pending ? days : [day]) await solveDay({
+      root, cache, client, year, day: target, submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
+    });
+  } finally { await lock.close(); await unlink(lockPath); }
+}
+main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = 1; });
