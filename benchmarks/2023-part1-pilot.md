@@ -1,76 +1,78 @@
-# Astra 6.2 / high：首轮离线基准
+# Astra 6.2 / high: Initial Offline Pilot
 
-运行日期：2026-11-30。协议：`2023-part1-pilot-v1`。
+Run date: 2026-11-30. Protocol: `2023-part1-pilot-v1`.
 
-## 实测结果
+This report has been translated into English without changing measurements. The historical worker requested explanations in Chinese; current workers require English. Original private artifacts remain unchanged, and new runs require a new protocol after this prompt change.
 
-| 年份 | Day | Part | 单次生成 + 测试 + 真实 input 核对 | 总耗时 |
+## Results
+
+| Year | Day | Part | Single generation, tests, and real-input comparison | Total time |
 | --- | --- | --- | --- | --- |
-| 2023 | 1 | 1 | 通过 | 30.3 s |
-| 2023 | 5 | 1 | 通过 | 32.1 s |
-| 2023 | 12 | 1 | 通过 | 31.5 s |
-| 2023 | 17 | 1 | 通过 | 31.8 s |
-| 2023 | 23 | 1 | 通过 | 41.0 s |
-| 2023 | 24 | 1 | 通过 | 59.3 s |
+| 2023 | 1 | 1 | Passed | 30.3 s |
+| 2023 | 5 | 1 | Passed | 32.1 s |
+| 2023 | 12 | 1 | Passed | 31.5 s |
+| 2023 | 17 | 1 | Passed | 31.8 s |
+| 2023 | 23 | 1 | Passed | 41.0 s |
+| 2023 | 24 | 1 | Passed | 59.3 s |
 
-- 样本通过率：**6/6（100%）**，不是所有 AoC 题的总体正确率。
-- 合计 226.1 秒，平均 37.7 秒，不含语料下载。
-- SDK 报告合计 19,135 tokens（按各调用 `totalTokens` 相加）。
-- SDK 目录价格估算约 **US$0.4761**；`totalFromProvider=false`，**不是 Copilot 实际账单**。
-- 6/6 的 Wilson 95% 区间数值约为 61.0%–100%。样本非随机且来自同一年，不能把这个区间当作对总体的有效推断。
+- Observed pass rate: **6/6 (100%)**, not an estimate of accuracy across all AoC puzzles.
+- Total 226.1 seconds; mean 37.7 seconds, excluding dataset downloads.
+- SDK-reported usage: 19,135 tokens, summing each request's `totalTokens`.
+- Catalog-price estimate: **US$0.4761**, with `totalFromProvider=false`; **not an actual Copilot bill**.
+- The numerical Wilson 95% interval for 6/6 is approximately 61.0%-100%. These nonrandom, same-year cases do not support treating that interval as valid population inference.
 
-## 实际测量的是什么
+## What was measured
 
-- Pi SDK `@earendil-works/pi-coding-agent@1.6.0`。
-- provider：`github-copilot`；model：`gpt-6.2-astra`；thinking：`high`。
-- 每个样本独立会话、一次成功生成机会；无答案反馈修复、无额外 knowledge、无 skills、无外部工具。
-- **`tools=[]`：本次是当前自动化流水线的无工具代码生成模式，不是带 read/write/bash 自测循环的完整“裸 Pi agent”。后者的正确率尚未测量。**
-- 模型接收官方公开 Part 1 题面和固定 JavaScript 输出契约，返回解法、原创测试和说明。模型没有收到个人 input、参考答案、参考代码、来源仓库链接。
-- 主程序运行模型生成的测试，再把隐藏的真实 input 传给生成代码，与已冻结的期望答案精确匹配。
-- 测试失败、运行失败、答案不匹配都算此次评测未通过。本轮没有这样的失败，也没有人工修复或挑选多个答案。
-- 没有调用 AoC 提交接口，没有在当前仓库创建 Git commit。
+- Pi SDK `@earendil-works/pi-coding-agent@1.6.0`.
+- Provider `github-copilot`, model `gpt-6.2-astra`, thinking `high`.
+- Independent sessions, one generation opportunity per case, no answer-feedback repairs, additional knowledge, skills, or external tools.
+- **`tools=[]`: this measured tool-free generation in the automation pipeline, not a full Pi agent with read/write/bash self-testing.** The latter's accuracy was not measured by this experiment.
+- The model received the official public Part 1 statement and a fixed JavaScript artifact contract. It did not receive personal input, expected answers, reference code, or the reference repository URL.
+- The host ran generated tests and then supplied the hidden real input to the generated code, comparing its output exactly with the frozen expected answer.
+- Test failures, runtime failures, and mismatches would count as unsuccessful attempts. None occurred; no human repairs or best-of-multiple selection were used.
+- No AoC answer submissions or commits in this repository were made during the benchmark.
 
-## 语料与来源
+## Dataset and provenance
 
-参考数据：[fornwall/advent-of-code](https://github.com/fornwall/advent-of-code/tree/b5d0e7174867376590824db91057aac21f11f8f4)。
+Reference repository: [fornwall/advent-of-code](https://github.com/fornwall/advent-of-code/tree/b5d0e7174867376590824db91057aac21f11f8f4).
 
-固定提交：`b5d0e7174867376590824db91057aac21f11f8f4`。
+Pinned commit: `b5d0e7174867376590824db91057aac21f11f8f4`.
 
-- input：`crates/core/src/year2023/dayXX_input.txt`。
-- 期望答案：同一提交、同日 `.rs` 文件中的 `test_part_one_no_allocations!(real_input => ...)` 断言。
-- 题面：`https://adventofcode.com/2023/day/DAY` 的首个 `article.day-desc`。
-- 这是**匹配参考仓库断言**的验证，并非本工具向 AoC 重新提交得到的判题。参考实现没有在本次执行，也未做第二来源的独立交叉核验。
-- 第三方代码、题面、input 仅保存在被忽略的 `.aoc/benchmark/` 中，没有复制到公开报告或知识库。仓库公开可访问不等于对其全部内容享有再分发许可。
+- Input: `crates/core/src/year2023/dayXX_input.txt`.
+- Expected answer: the same commit's corresponding `.rs` assertion, `test_part_one_no_allocations!(real_input => ...)`.
+- Statement: the first `article.day-desc` from `https://adventofcode.com/2023/day/DAY`.
+- Success means **matching repository assertions**, not receiving a fresh AoC verdict. The reference implementation was not executed or independently cross-checked against a second source in this run.
+- Third-party code, statements, and inputs remain in ignored `.aoc/benchmark/` storage, not in public reports or a knowledge base. Public accessibility does not imply unrestricted redistribution rights.
 
-先固定 Day 1、5、12、17、23、24，再运行模型；覆盖字符串解析、映射、组合计数、约束寻路、路径搜索和几何计算。它们是人工挑选的覆盖性 pilot，**不是随机抽样**。
+Days 1, 5, 12, 17, 23, and 24 were selected before inference to cover parsing, mapping, combinatorial counting, constrained routing, path search, and geometry. This is a manually chosen coverage pilot, **not a random sample**.
 
-## 本地复查
+## Local inspection
 
 ```sh
 node automation/pi-worker.js --check
 node automation/benchmark.js
 ```
 
-默认复用 `.aoc/benchmark/2023-part1-pilot-v1/` 已记录的结果，**不会把第二次运行当作新实验**。已记录的错误或中断也不会静默重跑；新实验应创建新的协议和结果目录。
+The runner reuses results in `.aoc/benchmark/2023-part1-pilot-v1/`; repeated execution is not a new experiment. Recorded failures or interruptions are not silently rerun. Use a new protocol and result directory for a fresh experiment, especially after changing prompts or artifact policy.
 
-该目录中的 `manifest.json` 保存固定 source URL 与 input/题面/参考文件 SHA-256；各日期目录有模型实际收到的 `prompt-task.json`、产物、测试和 `result.json`；`report.json` 汇总有效模型、effort、token 用量和结果。此目录有第三方题面及 input，不应上传。
+`manifest.json` stores pinned source URLs and input/statement/reference SHA-256 hashes. Each case has the actual `prompt-task.json`, artifacts, tests, and `result.json`. `report.json` records effective model, effort, usage, and results. This private directory contains third-party statements and inputs and should not be uploaded.
 
-## 为什么暂时不加 knowledge
+## Why no knowledge base was added
 
-目前基线没有失败，无法用这 6 个样本证明知识库有增益。直接把这 6 题的参考代码总结后喂给模型，再在同题评测，属于参考解法辅助条件，不能报告成无知识基线的能力提升。
+With no baseline failures, these six cases cannot demonstrate a knowledge-base benefit. Summarizing their reference solutions and then retesting the same cases would measure reference-assisted performance, not an improvement in the unassisted baseline.
 
-后续建议按以下顺序进行：
+Recommended next steps:
 
-1. **扩样**：多年份、早中晚期、Part 1/2，至少 50–100 个 part；保留超时、格式错误、自测失败和错误答案分类。Part 2 获取完整题面后再纳入，不能只凭记忆补齐题意。
-2. **区分协议**：单次无工具生成、允许受限自测的 Pi agent、最多 N 次本地修复，分别报告，不混为一个正确率。
-3. **独立开发集与留出评测集**：从开发集的失败中提炼可复用知识，在另一个年份/不同题目的冻结评测集验证。
-4. **知识内容**：可总结 JavaScript BigInt/位运算陷阱、状态设计、不变量、复杂度控制和测试策略；记录来源、许可、版本与使用范围。不要收录评测题专属答案或整段代码。
-5. **公平对照**：模型、effort、题目、超时、修复预算固定，分别跑 baseline 与 knowledge；记录新增成功和新增失败。不能把 API 失败删出分母，也不能只报告成功的重跑。
+1. Expand across years, early/middle/late days, and both parts, ideally 50-100 parts. Keep timeout, format, test, and answer failures distinct. Obtain complete Part 2 statements rather than reconstructing them from memory.
+2. Report tool-free generation, restricted self-testing, and bounded repair protocols separately.
+3. Derive reusable knowledge from development failures and evaluate on a separate frozen holdout set.
+4. Consider JavaScript BigInt/bitwise pitfalls, state design, invariants, complexity control, and testing strategies. Record sources, licenses, versions, and scope; exclude holdout-specific answers or copied implementations.
+5. Fix model, effort, tasks, timeouts, and repair budgets for comparisons. Record both gains and regressions; do not drop API errors or report only successful reruns.
 
-## 限制
+## Limitations
 
-- 只有 6 个 Part 1，不能代表 Part 2、全年全自动完赛率或其他模型。
-- 公开历史题目和解法可能已在模型训练数据中；隔离本轮参考代码并不能排除训练污染。
-- 本次只用了每题一个公开 input，不证明所有合法输入都正确。可另加原创随机/变形测试评估泛化。
-- 自生成测试仅用于本地验证，不替代隐藏 input 的参考答案核对。
-- 尚未证明使用知识库有收益，也没有测量完整工具型 Pi agent 的成功率。
+- Six Part 1 cases do not represent Part 2, full-year autonomous completion, or other models.
+- Public historical problems and solutions may have appeared in pretraining. Runtime reference isolation does not eliminate training contamination.
+- One real input per case does not prove correctness on all valid inputs. Original randomized or metamorphic tests could provide additional evidence.
+- Generated tests supplement, but do not replace, hidden-input answer comparison.
+- Neither a knowledge-base benefit nor the success rate of a full tool-enabled Pi agent was established.

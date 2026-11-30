@@ -1,11 +1,15 @@
-[题目链接：2025 年第 1 天](https://adventofcode.com/2025/day/1)
+# Day 1: Secret Entrance
 
-### 算法
-把每次转动的步数写成 `100q + r`。十进制末两位给出 `r`，前面的数字给出 `q`；没有前缀时 `q = 0`。每转一整圈，指针恰好到达零点一次，并回到原位。
+[Advent of Code 2025, Day 1](https://adventofcode.com/2025/day/1)
 
-因此，第二部分先计入 `q` 次，再判断剩下的 `r` 步。从位置 `p` 右转，到下一个零点需要 `100 - p` 步；左转则需要 `p` 步，但若 `p = 0`，也需要 `100` 步。这里算的是**下一次**到达零点的距离，不能把起点算作一次点击。由于 `r < 100`，余下路程最多命中一次，当且仅当 `r` 不小于该距离时计入，恰好停在零点也不会漏算。
+## Algorithm
 
-两部分都只用 `r` 更新位置：右转加、左转减，再对 `100` 取非负余数。第一部分只统计更新后位置为零的指令数；第二部分用 `BigInt` 累加点击次数，避免大步数造成精度损失。
+Write each rotation distance as `100q + r`. The last two decimal digits give `r`, and the preceding digits give `q` (zero if absent). Each complete revolution visits zero exactly once and returns the dial to its previous position.
 
-### 复杂度
-设输入有 `n` 个字符、`m` 条指令。分行和读取需要 `O(n)` 时间，每条指令只做常数次算术操作，不逐步模拟；第二部分的大整数解析与加法成本另取决于操作数位数。分行数组占 `O(n)` 空间，大整数计数器的位数随答案增长。
+For Part 2, count those `q` visits first, then handle the remaining `r` clicks. From position `p`, the next zero is `100 - p` clicks to the right, or `p` clicks to the left. When moving left from zero, the distance is instead `100`: the starting position is not a new click. Since `r < 100`, the remaining rotation reaches zero at most once. Count it when `r` is at least the distance to the next zero, including an exact landing.
+
+For both parts, update the position using only `r`: add for a right rotation, subtract for a left rotation, and take a nonnegative remainder modulo `100`. Part 1 counts instructions that end at zero. Part 2 accumulates visits with `BigInt` to preserve precision for large distances.
+
+## Complexity
+
+Let `n` be the input length and `m` the number of instructions. Splitting and reading the input takes `O(n)` time. Each instruction uses a constant number of arithmetic operations rather than simulating individual clicks; the cost of Part 2's large-integer parsing and addition also depends on operand length. The split input uses `O(n)` space, and the counter's size grows with the number of digits in the answer.

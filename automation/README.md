@@ -1,53 +1,53 @@
-# AoC + Pi 自动化（JavaScript）
+# AoC + Pi Automation (JavaScript)
 
-使用 Node.js 24.11+、Pi SDK 和已有的 Pi 认证。项目默认模型固定为 **GitHub Copilot / GPT-6.2 Astra / high**，配置在 `automation/settings.js`；不可用时停止，不自动换模型，也不修改全局 Pi 设置。既有 Go 解法保持不变，新解法使用 JavaScript ESM。
+Requires Node.js 24.11+ and existing Pi authentication. The project pins **GitHub Copilot / GPT-6.2 Astra / high** in `automation/settings.js`. It stops if that model is unavailable rather than silently falling back, and does not change global Pi settings. Existing Go solutions are preserved; new solutions use JavaScript ESM.
 
-> AoC 官方不建议用 AI 解题；本工具面向往年题目的 agent 自动化实验。遵守私人排行榜规则，不公开题面、个人 input。参见 https://adventofcode.com/about 。
+> AoC discourages AI-assisted solving. This tool is intended for agent experiments on historical puzzles. Respect private leaderboard rules and do not redistribute puzzle statements or personal inputs. See https://adventofcode.com/about.
 
-## 安装与凭据
+## Installation and credentials
 
 ```sh
 npm ci --ignore-scripts
 npm test
-node automation/pi-worker.js --check  # 仅初始化 SDK，不发送模型请求
+node automation/pi-worker.js --check  # Initialize the SDK without an inference request
 npm run aoc -- --help
 ```
 
-先确认本机 Pi 已配置 GitHub Copilot 认证（如在 `pi` 中登录），且能访问 `gpt-6.2-astra`。SDK 显式使用项目默认模型和 `high`；不会加载项目/用户扩展、skills 或 shell 工具。
+Authenticate GitHub Copilot in Pi and confirm access to `gpt-6.2-astra`. The SDK explicitly selects the project model and `high`; production solving does not load user/project extensions, skills, or shell tools.
 
-在浏览器登录 AoC 后，将 Cookie 中 `session` 的**值**设置到本机环境变量。不需要把 GitHub 密码交给工具。不要把 cookie 粘贴到聊天、源码或命令历史；建议通过本机秘密管理器注入进程环境。必需变量：
+Log in to AoC in your browser and supply only the **value** of its `session` cookie through your local environment. The tool does not need your GitHub password. Do not paste credentials into chat, source files, or shell history; prefer a local secret manager.
 
-| 变量 | 含义 |
+| Variable | Meaning |
 | --- | --- |
-| `AOC_SESSION` | AoC session cookie 值，不含 `session=` |
-| `AOC_USER_AGENT` | 工具标识及联系信息，例如 `github.com/MichaelCTH/AdventOfCode (contact: YOUR_EMAIL)` |
+| `AOC_SESSION` | AoC session cookie value, without `session=` |
+| `AOC_USER_AGENT` | Tool identity and contact information, such as `github.com/MichaelCTH/AdventOfCode (contact: YOUR_EMAIL)` |
 
-本工具**不自动读取 `.env`**，不保存 cookie。会从 Pi 子进程的环境中剔除 `AOC_*`。更换 cookie 会使用新的缓存命名空间，避免不同账号串用 input/答案。
+The tool does **not** load `.env` automatically or persist the cookie. `AOC_*` variables are removed from the Pi subprocess environment. Changing the cookie selects a new cache namespace to prevent mixing inputs and answers between accounts.
 
-## 使用
+## Usage
 
 ```sh
-# 下载题目、让 Pi 生成解法并本地验证；不向 AoC 提交
+# Download, generate, and validate locally without submitting
 npm run aoc -- solve --year 2024 --day 12
 
-# 重新验证缓存候选，再真实提交；全部完成后提交指定文件到本地 Git
+# Revalidate a cached candidate, submit, and commit completed solution files locally
 npm run aoc -- solve --year 2024 --day 12 --submit --commit
 
-# 串行访问该年已开放题目；跳过已通过部分，恢复未收尾的本地解法
+# Visit released days sequentially, skipping accepted parts and recovering unfinished work
 npm run aoc -- solve --year 2024 --pending --submit --commit
 
-# 显式调整每部分累计尝试次数和单次 Pi 超时
+# Explicitly increase cumulative attempts and the per-Pi-call timeout
 npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
 ```
 
-- `--submit` 代表授权真实提交答案；未指定时停在本地验证，不会尝试提交。
-- `--commit` 需要 `--submit`，且开始时 Git 工作区必须干净。**不会自动 commit 自动化程序本身**，也不执行 push。先自行检查并提交这套工具后，再使用此选项。
-- 没有 `--commit` 时，若网站已经确认当天全部完成，会将生成文件复制到题目目录，但不创建 commit。
-- 默认每部分累计最多 3 次 Pi 调用，每次最多 600 秒；本地测试和解法各最多 30 秒。每年批处理遇到首个失败即停止。
-- 默认不自动等待错误答案冷却：保存账号级冷却截止时间后退出，稍后执行相同命令即可继续；切换日期也不会绕过该冷却。
-- 最后一题可能有“领取最终星星”等特殊交互，第一版会暂停并要求手动完成，不猜测提交内容。
+- `--submit` authorizes real answer submissions. Without it, execution stops after local validation.
+- `--commit` requires `--submit` and a clean Git worktree. It does not commit the automation tool itself or push. Review and commit tool changes separately first.
+- Without `--commit`, generated artifacts are still copied into the solution directory once AoC confirms the day is complete, but no commit is created.
+- Defaults: three cumulative Pi attempts per part, 600 seconds per call, and 30 seconds each for tests and solution execution. Batch mode stops at the first failure.
+- Wrong answers pause execution until the stored account-wide cooldown expires. Switching days does not bypass it.
+- Final-star interactions may require manual completion; the tool does not guess special submission contents.
 
-## 数据与解法契约
+## Artifact and language contract
 
 ```text
 .aoc/
@@ -56,109 +56,108 @@ npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
     input.txt
     puzzle.json
     state.json
-    work/                 # 本地候选解法与测试
+    work/                 # Local candidate artifacts and tests
 <year>/DayXX/
   solution.js             # export function solve(input, part)
-  solution.test.js        # node:test，原创小数据测试
-  README.md               # 原创思路、复杂度、题目链接
+  solution.test.js        # node:test with original small test cases
+  README.md               # Original explanation, complexity, and puzzle link
 ```
 
-`solve(input, part)` 可返回字符串、BigInt 或安全整数，也可以是异步函数。不得读文件、访问网络或依赖第三方包。调度器通过 stdin 提供真实 input；解题模型只拿题面、之前的代码和失败反馈，不需要个人 input。超过安全整数范围应使用 BigInt，输出不带 `n`。
+`solve(input, part)` may return a string, BigInt, or safe integer, synchronously or asynchronously. No filesystem access, networking, or third-party packages are allowed. The host supplies the real input through stdin; the model receives the statement, previous code, and failure feedback, not the personal input. Use BigInt when needed and render answers without an `n` suffix.
 
-Pi 返回结构化 JSON，调度器仅接受三个固定产物，不允许模型选择写入路径。测试需使用原创、可手工验证的小数据。生成文件只在全部完成且最终回归通过后发布；已有不同内容的同名 JS/README 文件不会被覆盖。
+**All committed prose, comments, identifiers, test names, documentation, and commit messages must be in English.** Production and evaluation prompts enforce that contract. A CJK-script regression guard checks generated artifacts before saving and again before publication; it is not a general-purpose language detector. The automatic commit message is an English template.
 
-本地运行已发布解法示例（替换实际 input 路径）：
+Pi returns three fixed artifacts as JSON and cannot choose their paths. Tests should use original, hand-verifiable data. Publication happens only after online completion and final regression checks. Existing files with different contents are not overwritten.
+
+For a day already marked as published, the runner prefers the current repository artifacts over stale cached prose, validates their language, and rechecks their code against online answers before publication. This preserves reviewed English translations and subsequent human edits without rewriting the historical model output in `.aoc`.
 
 ```sh
+# Replace LOCAL_INPUT_PATH with your private input file
 node --input-type=module -e "import {readFileSync} from 'node:fs'; import {solve} from './2024/Day12/solution.js'; console.log(String(await solve(readFileSync('LOCAL_INPUT_PATH','utf8'),1)))"
 node --test 2024/Day12/solution.test.js
 ```
 
-## 网络故障诊断（不提交答案）
+## Read-only network diagnosis
 
-如果出现 `fetch failed`，请先不要删除 `.aoc` 或重复提交。在已经设置 `AOC_SESSION` 和 `AOC_USER_AGENT` 的同一个终端运行：
+If you see `fetch failed`, do not delete `.aoc` or repeatedly submit. Run this in the terminal that has the credential variables:
 
 ```sh
 npm run aoc -- doctor --year 2025 --day 1
 ```
 
-`doctor` 只读取一次登录后的题目页面，并读取本地状态。它不调用模型、不下载 input、不提交答案、不修改状态、不操作 Git；输出不含 cookie、题目答案或解法。工作区有未提交代码也可以运行。
+`doctor` reads the authenticated puzzle page and local state. It does not call the model, download input, submit answers, modify state, or run Git. Its output excludes cookies, answers, and source code. A dirty worktree is allowed.
 
-- `authenticatedGet: "ok"`：本次带登录态的 GET 成功。
-- `onlineAcceptedParts`：网站已确认通过的部分。
-- `pendingSubmission: true`：之前的 POST 结果尚未确认。
-- `RESUME`：可用正常 solve 流程重新核对在线状态后继续。
-- `MANUAL_REVIEW`：网站尚未显示接受，而且本地存在不明确提交；不要清空状态盲目重提。
+- `authenticatedGet: "ok"`: the authenticated GET succeeded.
+- `onlineAcceptedParts`: parts accepted by the website.
+- `pendingSubmission: true`: a previous POST has an uncertain outcome.
+- `RESUME`: normal solve can recheck online completion and continue.
+- `MANUAL_REVIEW`: a submission remains uncertain and is not confirmed online; do not blindly clear state or resubmit.
 
-网络错误现在显示请求方法、题目路径、连接/发送或读取响应阶段，以及可识别的底层错误码（如 `ECONNRESET`、`UND_ERR_CONNECT_TIMEOUT`、证书错误）。不会打印原始异常中的 cookie、代理凭据或请求体。提交阶段错误保留 `inflight`，新诊断信息记录在 `lastSubmissionError`。
+Transport errors show the method, puzzle route, request phase, and recognized codes such as `ECONNRESET`, `UND_ERR_CONNECT_TIMEOUT`, or certificate errors. Raw exception text, cookies, proxy credentials, and request bodies are not logged. Submission failures preserve `inflight` and record safe details in `lastSubmissionError`.
 
-### 提交后的重定向与受控恢复
+### Redirects and controlled recovery
 
-客户端使用手动重定向检查：允许 HTTP 301/302/303 将答案 POST 转为同站 HTTPS GET；不会向跨域、HTTP 降级或带 URL 凭据的地址转发 cookie，也不会因 307/308 重放答案 POST。若返回题目页，只有同一登录态页面明确列出的已接受答案与候选值完全相同，才认定提交成功。未确认时仍暂停。
+The client manually checks redirects. HTTP 301/302/303 may convert an answer POST into a same-origin HTTPS GET. Cookies are never forwarded across origins, to HTTP, or to URLs containing credentials. HTTP 307/308 never trigger a replay of the answer POST. When a puzzle page is returned, success requires the authenticated page to contain the exact accepted candidate answer; otherwise the client stops for reconciliation.
 
-若已用 doctor 核对状态、审查候选答案，并明确决定重新提交一次，可以使用：
+After reviewing online state and the saved candidate, explicitly authorize one retry with:
 
 ```sh
 npm run aoc -- solve --year 2025 --day 1 --submit --retry-uncertain
 ```
 
-这是**显式授权重试**，不是普通 solve 的默认行为。它先读取在线完成状态；如果已通过就不重提，否则重新运行保存的代码和测试，要求结果仍等于待确认答案、未在已知错误答案列表且不处于冷却期，然后归档旧提交记录，发送一次新 POST。不重新调用模型来猜新答案。请求再次失败会保留新的待确认状态并停止；不要循环运行该命令。仅允许指定单日，不能与 `--pending` 批处理一起使用。
+This is not the default behavior. The runner first checks whether the part is already accepted. Otherwise, it reruns the saved code and tests, requires the same candidate, rejects known wrong answers, respects cooldown, archives the previous submission record, and sends one new POST. It does not ask Pi to guess another answer. A further failure retains the new pending record and stops. Do not loop this command. It requires a single `--day` and cannot be combined with `--pending`.
 
-**GET 当前正常不代表过去的 POST 没有到达服务器。** 旧版只记录 `fetch failed` 的故障无法事后恢复其底层错误码；需要只读核对状态，必要时在后续请求观察新日志。不要通过关闭 TLS 证书验证来处理证书错误。
+**A successful GET now does not prove that a previous POST never reached the server.** Old errors recorded only as `fetch failed` cannot recover their missing cause after the fact. Never disable TLS certificate validation as a workaround.
 
-环境变量只对当前终端及其新启动的子进程生效。已经运行的 Pi 不会自动获得另一个 PowerShell 窗口中的 cookie；可在该窗口直接运行 doctor，并分享其安全输出，而不是分享 session。
+Environment variables apply only to the current terminal and newly launched child processes. An already-running Pi cannot inherit a cookie set in another PowerShell window. Run doctor there and share its safe output, not the session value.
 
-## 恢复与提交保护
+## Recovery and Git safeguards
 
-- 题目目录从已开放的链接发现，不假定每年有 25 天。获取题面时核对登录态和已通过答案；Part 1 通过后再读取 Part 2。
-- input 缓存后不重复下载；网站请求串行，默认最少间隔 3 秒。HTTP 错误停止，不自动重试 POST。
-- POST **前**持久化 `inflight`。网络超时、进程崩溃、未知响应时，不知道服务器是否接受了答案；下次运行先查询完成状态。
-- 如果在线仍未完成而存在 `inflight`，工具停止。请在浏览器确认结果；仅在确认未通过/未接受且冷却已结束后，备份 `state.json`，把该答案加入对应部分的 `wrong` 数组（如已判错），再移除该部分的 `inflight`。不要直接删整个状态重试。
-- 累计尝试次数不会因重启清零；要继续可显式提高 `--attempts`（最多 20）。本地已验证的候选会复用并再次验证。
-- `.aoc/run.lock` 阻止并发运行。崩溃留下锁时，先确认旧进程已退出，再手动删除锁。
-- Git 仅允许 `solution.js`、`solution.test.js`、`README.md`，不会 `git add .`；禁用 commit hooks，不推送。如果复制后 commit 失败，文件留在工作区供手动检查/提交，不会自动清理或回滚用户文件。
-- 已在网站完成、但没有本工具生成产物的题目，会跳过，不会捏造解法或创建空 commit。
+- Released day links determine the schedule; no fixed 25-day assumption. Login and accepted answers are checked, and Part 2 is fetched after Part 1 passes.
+- Inputs are cached. Site requests are sequential, normally at least three seconds apart. HTTP failures stop execution; POST is not automatically retried.
+- `inflight` is persisted **before** POST. After a timeout, crash, or unknown response, online completion is checked before proceeding.
+- If a pending record remains unaccepted, review the website. If an answer was rejected, back up `state.json` and record it in the part's `wrong` list before deliberately resolving the pending record. Do not delete all state to retry.
+- Attempt counts survive restarts. Explicitly increase `--attempts` (maximum 20) to allow more work. Cached candidates are revalidated.
+- `.aoc/run.lock` prevents concurrent runs. After a crash, confirm the old process has exited before removing a stale lock.
+- Git stages only `solution.js`, `solution.test.js`, and `README.md`, never `git add .`. Automatic commits disable hooks and do not push. If a commit fails after copying files, they remain for review; user changes are not automatically removed or rolled back.
+- Already-solved days with no generated artifacts are skipped rather than given fabricated solutions or empty commits.
 
-## 安全边界与当前限制
+## Security boundaries and limitations
 
-- Pi 在独立子进程运行，没有 shell/文件工具，不接收 AoC cookie；模型认证仍由 Pi SDK 正常读取。
-- 生成代码进程使用精简环境和 Node `--permission`，仅允许读取本题工作目录，不授予文件写入、子进程或 worker 权限。
-- **Node 权限不是可信的 OS 沙箱，也不应视为网络隔离。** 对恶意或不可信生成代码，建议在额外的容器/低权限账号中运行。工具目前不提供容器编排。
-- 模型生成的测试不能证明算法正确；网站判题是最终依据。工具不能保证所有题都能解出。
-- 当前有累计尝试次数、超时和输出大小限制，**没有美元费用硬上限**；费用仍取决于模型和供应商。
-- `.aoc` 含个人数据，不应分享。`.gitignore` 不会自动删除仓库已经跟踪的旧 `input.txt`；本次没有改写既有文件或 Git 历史。
-- HTML 解析是对网站页面结构的适配，不是官方稳定 API。结构异常时保守停止；节日期间如网站规则变化，应先复查。
+- Pi runs in a separate process without shell/filesystem tools or the AoC cookie. Its SDK still reads its normal model credentials.
+- Generated code uses a minimal environment and Node permissions granting read access only to the problem workspace, not write, subprocess, or worker permissions.
+- **Node permissions are not an OS sandbox or a network-isolation guarantee.** Use an additional container or low-privilege account for untrusted code. Container orchestration is not implemented.
+- Model-generated tests do not prove correctness; AoC judging remains authoritative. Not every puzzle is guaranteed to be solved.
+- Attempts, time, and output size are bounded, but there is **no hard dollar spending cap**.
+- `.aoc` contains private data. `.gitignore` does not remove previously tracked legacy inputs; existing Go inputs and Git history are unchanged.
+- HTML parsing adapts to the website, not a stable official API. Unexpected structure causes a conservative stop.
 
-## 离线模型评测
+## Offline evaluation
 
 ```sh
 node automation/benchmark.js
 ```
 
-不需要 AoC cookie，不提交答案。首轮固定 2023 年六个 Part 1，使用官方公开题面和 GitHub 同一提交的 input/期望答案。参考数据只在主程序判分时使用，不发送给模型。已有结果会断点复用，不会自动重复消费模型调用。
+The 2023 pilot uses six fixed Part 1 statements and paired GitHub inputs/assertions. No AoC cookie or answer submission is needed, and reference data is never sent to the model. See the [2023 report](../benchmarks/2023-part1-pilot.md).
 
-实测报告与评测边界见 [benchmarks/2023-part1-pilot.md](../benchmarks/2023-part1-pilot.md)。这与下面的自动化单元测试是不同的验证。
-
-### 2025 开发集与受限自测
+### 2025 development and self-testing
 
 ```sh
 node automation/dataset-2025.js
 node automation/evaluate-2025.js
 ```
 
-协议与整天划分位于 `benchmarks/2025-protocol.json`。留出集不能通过当前 runner 执行；未审查的 Part 2 会阻塞，不猜补题面。该评测单独对比一次生成和只有 `self_test` 工具的受限 agent，不改变生产解题 worker。
+Whole-day splits and budgets are in `benchmarks/2025-protocol.json`. The runner does not execute holdout cases; unreviewed Part 2 statements remain blocked. The evaluation compares single generation with a restricted `self_test` agent, without changing the production worker's tool permissions.
 
-首轮结果、数据缺口和预算边界见 [2025 开发集报告](../benchmarks/2025-development-pilot.md)。初始 `2025-v2` 配对了 23 个 part 的 input/答案，13 个 part 的题面获准使用，实测了 3 个开发集 part。
-
-Day 10 Part 2 已通过完整镜像补齐到新数据版本 `2025-v3`，获准使用的题面增至 14 个；该部分也完成了两种模式的独立补测。旧数据及阻塞记录不改写，参见 [Day 10 Part 2 报告](../benchmarks/2025-day10-part2.md)。
+The [development report](../benchmarks/2025-development-pilot.md) records the initial `2025-v2` dataset: 23 paired input/answer parts, 13 approved statements, and three tested development parts. A complete Day 10 Part 2 mirror was added in `2025-v3`, bringing approved statements to 14; see the [separate follow-up](../benchmarks/2025-day10-part2.md).
 
 ```sh
 node automation/complete-day10.js
 node automation/evaluate-2025.js --protocol benchmarks/2025-day10-part2-protocol.json
 ```
 
-runner 更新后会拒绝使用当前代码续接指纹不同的历史实验；旧报告仍保留可查，不应删除历史账本来绕过检查。
+Historical reports are now documented in English, but their original measurements and private artifacts are unchanged. Those runs used the previous explanation-language prompt. The English-only policy changes the worker fingerprint: use a **new protocol ID** for new inference, never delete old ledgers to mix versions. Existing reports remain available for inspection.
 
-## 测试范围
+## Tests
 
-`npm test` 使用模拟 AoC 客户端和临时 Git 仓库，覆盖 HTML 解析、提交错误、两阶段流程、断点恢复、冷却、尝试上限、BigInt、无测试拒绝、文件权限和 Git 文件白名单。测试不调用模型、不提交真实 AoC 答案、不在当前仓库创建 commit。
+`npm test` uses mocked AoC clients and temporary Git repositories. It covers parsing, two-part workflows, submissions, recovery, cooldown, attempt limits, BigInt, empty-test rejection, filesystem permissions, language guards, and the Git file allowlist. It does not call models, submit real answers, or create commits in this repository.
