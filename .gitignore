@@ -5,4 +5,5 @@ node_modules/
 !.env.example
 # Personal puzzle data must stay local (already tracked files are unaffected).
 **/input.txt
+**/example.txt
 **/puzzle.html
