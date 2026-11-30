@@ -4,7 +4,8 @@ import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish, readPubl
 import { isFinalDay, recordFinalStar } from './finale.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
-  generateImpl = generate, verifyImpl = verify, publishImpl = publish, completionEvidence = 'authenticated_puzzle_page' }) {
+  generateImpl = generate, verifyImpl = verify, publishImpl = publish, completionEvidence = 'authenticated_puzzle_page',
+  localValidation = () => false, cooldownCache = cache, preferExistingFinale = true }) {
   const dir = path.join(cache, String(year), String(day));
   const work = path.join(dir, 'work');
   await mkdir(dir, { recursive: true });
@@ -36,10 +37,14 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       await save();
       continue;
     }
+    // A pending POST in rebuild mode must not be bypassed by switching to normal mode.
+    const otherRun = await jsonRead(path.join(cache, 'rebuild-v1', String(year), String(day), 'state.json'), null);
+    if (otherRun?.parts?.[part]?.inflight) throw new Error('An uncertain rebuild submission exists. Reconcile it in --rebuild mode before continuing.');
+    p.wrong = [...new Set([...(p.wrong ?? []), ...(otherRun?.parts?.[part]?.wrong ?? [])])];
     const retryPending = !!p.inflight && retryUncertain;
     if (p.inflight && !retryPending) throw new Error(`Day ${day} part ${part}: previous submission outcome uncertain. Check AoC manually; no automatic resubmission. See state.json.`);
     if (retryPending && (!submit || state.artifactPart !== part || !state.artifacts || !p.candidate || p.candidate !== p.inflight.answer || p.wrong.includes(p.candidate))) throw new Error('Cannot retry uncertain submission: missing/mismatched/rejected saved candidate. State retained.');
-    const sharedCooldown = await jsonRead(path.join(cache, 'cooldown.json'), { until: 0 });
+    const sharedCooldown = await jsonRead(path.join(cooldownCache, 'cooldown.json'), { until: 0 });
     const cooldownUntil = Math.max(state.cooldownUntil || 0, sharedCooldown.until);
     if (cooldownUntil > Date.now()) throw new Error(`AoC cooldown until ${new Date(cooldownUntil).toISOString()}. Rerun later.`);
     if (!puzzle.articles[part - 1]) {
@@ -76,7 +81,8 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         if (retryPending) throw e; // Never regenerate or clear uncertain state during explicit retry.
         continue;
       }
-      if (!submit) {
+      const local = await localValidation(part);
+      if (!submit && !local) {
         console.log(`Day ${day} part ${part}: locally verified. Candidate and artifacts saved in ${dir}. No AoC submission or Git commit.`);
         return;
       }
@@ -84,9 +90,9 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       if (retryPending) {
         (p.submissionHistory ??= []).push({ ...p.inflight, diagnostic: p.lastSubmissionError, resolution: 'operator-authorized retry after fresh online check and local revalidation' });
       }
-      p.inflight = { answer: p.candidate, at: new Date().toISOString() };
+      if (!local) p.inflight = { answer: p.candidate, at: new Date().toISOString() };
       await save();
-      console.log(`${year} day ${day} part ${part}: submitting to AoC (POST; will not auto-retry)`);
+      console.log(`${year} day ${day} part ${part}: ${local ? 'verifying against accepted answer locally; no POST' : 'submitting to AoC (POST; will not auto-retry)'}`);
       let result;
       try { result = await client.submit(year, day, part, p.candidate); }
       catch (error) {
@@ -97,6 +103,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       p.feedback = result.text;
       if (result.status === 'correct') {
         p.correct = true;
+        p.verification = local ? 'accepted_answer_comparison' : 'aoc_submission';
         delete p.inflight;
         accepted = true;
         await save();
@@ -109,7 +116,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         delete p.inflight;
         if (result.status === 'wrong') p.wrong.push(p.candidate);
         state.cooldownUntil = Date.now() + result.wait * 1000;
-        await jsonWrite(path.join(cache, 'cooldown.json'), { until: state.cooldownUntil });
+        await jsonWrite(path.join(cooldownCache, 'cooldown.json'), { until: state.cooldownUntil });
         await save();
         throw new Error(`AoC ${result.status}; paused until ${new Date(state.cooldownUntil).toISOString()}.`);
       }
@@ -127,7 +134,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     if (puzzle.answers.length < computationalParts) throw new Error('Missing accepted answers for final code verification; nothing published.');
     // Prefer the current published files over stale cached prose, but still verify
     // their code against online answers. Never replace later human edits from cache.
-    const published = state.published || finale ? await readPublishedArtifacts(root, year, day) : null;
+    const published = state.published || (finale && preferExistingFinale) ? await readPublishedArtifacts(root, year, day) : null;
     if (finale && state.artifacts && state.artifactPart === 2 && !published) throw new Error('Legacy final-star solver artifacts require manual review. Supply reviewed Part 1-only files before publishing.');
     if (published || state.artifacts) {
       await saveArtifacts(work, published ?? state.artifacts);
