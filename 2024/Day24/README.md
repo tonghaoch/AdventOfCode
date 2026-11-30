@@ -1,0 +1,11 @@
+[Advent of Code 2024, Day 24](https://adventofcode.com/2024/day/24)
+
+**Part 1.** Queue the initialized wires. Each time a wire becomes available, notify every input pin it feeds. A gate fires on its second notification, so its operands are known even if the gates were listed out of order. Assemble the numbered output bits as a binary `BigInt`. For input length `L` and output width `B`, this takes `O(L + B)` expected time and space.
+
+**Part 2.** Match the circuit to a ripple-carry adder rather than testing the supplied bit values. At bit zero, the XOR gives the sum and the AND gives the first carry. At each higher bit, let `p = x XOR y` and `g = x AND y`. An XOR and an AND sharing the inputs `p` and the incoming carry must produce the sum and a helper bit, respectively. An OR of `g` and that helper must produce the next carry. The last carry is the highest output bit.
+
+The input pins were not swapped, so the shared-input gate pairs and the OR gates can be indexed before the search. Work from low to high bits, trying both input orders for each candidate. Assigning producer `a` to label `b` also assigns producer `b` to label `a`; fixing a label in place prevents it from being swapped later. Backtrack on any conflict. Completing every stage proves that the repaired circuit adds for all inputs.
+
+Search with increasing budgets up to eight changed labels. A producer whose current label cannot serve its role already costs one label from the budget, even before its partner is known. This prunes branches that could not repair the remaining stages. Return the nonidentity labels of the successful assignment in lexical order.
+
+**Repair complexity.** For `G` gates and `N` input bits, the search uses `O(G + N)` auxiliary space. A loose expected-time bound is `O(N G^9)` with the four-swap cap: there are `O(G^8)` possible partial sets of disjoint swaps. At a given stage and substep, a swap set determines the prefix already matched (unmoved labels in that prefix retain their original names), and the next choice scans `O(G)` candidates. Role and budget checks usually rule out most candidates immediately.
