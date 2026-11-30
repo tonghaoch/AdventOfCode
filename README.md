@@ -1,63 +1,52 @@
 # Advent of Code Solutions
 
-Welcome to my Advent of Code solutions! 🎄
+JavaScript (Node.js ESM) solutions with a Pi-powered automation pipeline.
 
-This repository contains my Advent of Code solutions. Existing solutions are written in Go; new automated solutions use JavaScript (Node.js).
+- **2025:** Day 1-12 implementations, tests, and explanations are available under `2025/`.
+- **2024:** Rebuilding all 25 days in JavaScript. The legacy Go implementation and its shared utilities have been removed from the current tree, not from Git history. See [2024/README.md](2024/README.md).
 
-## JavaScript + Pi Automation
+## Setup
 
-A Node.js CLI can discover released puzzles, ask Pi to generate JavaScript solutions, run tests, optionally submit answers to Advent of Code, and commit completed solutions locally.
+Requires Node.js 24.11+ and locally configured Pi credentials for GitHub Copilot / GPT-6.2 Astra. The project uses `high` reasoning effort.
 
-```bash
+```sh
 npm ci --ignore-scripts
 npm test
 npm run aoc -- --help
 ```
 
-See [automation/README.md](automation/README.md) for credentials, usage, safety boundaries, and recovery. Submission and Git commits are opt-in; no push is performed. Puzzle statements and personal inputs stay in the ignored `.aoc/` directory. Existing tracked inputs are not modified by this tool.
+See [automation/README.md](automation/README.md) for AoC credentials, safety boundaries, recovery, and evaluation protocols. Never commit session cookies, statements, or personal inputs.
 
-## About Advent of Code
+## Solve or rebuild
 
-[Advent of Code](https://adventofcode.com/) is an annual event where participants solve daily coding puzzles during the month of December. The puzzles range from simple logic problems to more complex algorithmic challenges. Each day presents a new set of problems, and the solutions often get progressively harder.
+```sh
+# Solve a day, but do not submit an answer
+npm run aoc -- solve --year 2024 --day 1
 
-## My Approach
+# Rebuild a previously solved day; accepted answers are checked locally, never reposted
+npm run aoc -- solve --year 2024 --day 1 --rebuild --submit --commit
 
-- **Language:** JavaScript (Node.js) for new automated solutions; Go (Golang) for existing solutions.
-- **Style:** I aim for clean, readable, and efficient code while solving the problems. Each day's solution is contained in its own folder for easy navigation.
-- **Commit Frequency:** I commit solutions daily, typically after solving both parts of the problem.
+# Rebuild every released day, resuming after interruptions
+npm run aoc -- solve --year 2024 --rebuild --submit --commit
+```
 
-## Structure of the Repository
+`--submit` permits submission only for parts that are not already accepted. `--commit` creates local English commits after verification and requires a clean worktree. No automatic push is performed. Both the original solver and rebuild mode keep durable state under ignored `.aoc/` storage; rebuild mode uses its own namespace and never provides old solutions or reference answers to the model.
 
-Each day's challenge is organized into its own directory:
-- **20xx**: Contains the solutions for Advent of Code 20XX.
-- **DayXX**: Contains the solutions for Day XX of Advent of Code 20XX.
-- **main.go**: Solution for the first&second part of the puzzle.
+Each published day contains:
 
-## Running the Code
+```text
+YYYY/DayXX/
+  solution.js       # export function solve(input, part)
+  solution.test.js  # node:test tests with original test data
+  README.md         # English explanation and complexity analysis
+```
 
-To run any solution, follow these steps:
+Run tests for a published day with `node --test YYYY/DayXX/solution.test.js`. Supply your private input to `solve(input, part)` as described in the automation guide.
 
-1. Make sure you have Go installed. You can download it from the official [Go website](https://golang.org/dl/).
-2. Clone this repository:
-    ```bash
-    git clone https://github.com/MichaelCTH/AdventOfCode.git
-    cd AdventOfCode
-    ```
-3. Navigate to the specific day’s folder and run the solution. For example:
-    ```bash
-    cd 2024/Day01
-    go run main.go
-    ```
+## Repository policy
 
-## Contributing
-
-Feel free to explore the solutions or suggest improvements! If you want to contribute, just fork the repository and open a pull request with your improvements or alternate solutions.
+All committed documentation, comments, test descriptions, and commit messages are in English. Personal data stays local. Existing historical inputs remain in old Git commits; removing them from the current tree does not erase published history.
 
 ## License
 
-This repository is open source and available under the MIT License. See the [LICENSE](LICENSE) file for more details.
-
-
-## Feedback
-
-If you have any suggestions or want to discuss specific solutions, feel free to open an issue or reach out!
+Solution code and tooling are covered by the [MIT License](LICENSE). Advent of Code statements and inputs are not included in this license. See [Advent of Code](https://adventofcode.com/) for the original puzzles and site policies.
