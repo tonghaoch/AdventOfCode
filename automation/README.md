@@ -1,6 +1,6 @@
 # AoC + Pi Automation (JavaScript)
 
-Requires Node.js 24.11+ and existing Pi authentication. The project pins **GitHub Copilot / GPT-6.2 Astra / high** in `automation/settings.js`. It stops if that model is unavailable rather than silently falling back, and does not change global Pi settings. Existing Go solutions are preserved; new solutions use JavaScript ESM.
+Requires Node.js 24.11+ and existing Pi authentication. The project pins **GitHub Copilot / GPT-6.2 Astra / high** in `automation/settings.js`. It stops if that model is unavailable rather than silently falling back, and does not change global Pi settings. Solutions use JavaScript ESM. Legacy Go code was retired for the 2024 rebuild and remains available in Git history.
 
 > AoC discourages AI-assisted solving. This tool is intended for agent experiments on historical puzzles. Respect private leaderboard rules and do not redistribute puzzle statements or personal inputs. See https://adventofcode.com/about.
 
@@ -41,11 +41,46 @@ npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
 ```
 
 - `--submit` authorizes real answer submissions. Without it, execution stops after local validation.
-- `--commit` requires `--submit` and a clean Git worktree. It does not commit the automation tool itself or push. Review and commit tool changes separately first.
+- `--commit` requires either `--submit` or `--rebuild`, plus a clean Git worktree. It does not commit the automation tool itself or push. Review and commit tool changes separately first.
 - Without `--commit`, generated artifacts are still copied into the solution directory once AoC confirms the day is complete, but no commit is created.
 - Defaults: three cumulative Pi attempts per part, 600 seconds per call, and 30 seconds each for tests and solution execution. Batch mode stops at the first failure.
 - Wrong answers pause execution until the stored account-wide cooldown expires. Switching days does not bypass it.
 - Final-star actions are separate from computational parts. Known finales (2015-2024 Day 25 and 2025 Day 12) generate and submit only Part 1, which can be published immediately after acceptance. Claim the final star on AoC manually, then rerun to record completion. Unknown event schedules require metadata review before relying on automated finale handling.
+
+## Rebuilding already-solved puzzles
+
+Normal `--pending` mode skips accepted parts. Use `--rebuild` to write fresh JavaScript implementations even when the AoC account already has their stars:
+
+```sh
+# Validate one previously solved day locally; no live submissions
+npm run aoc -- solve --year 2024 --day 1 --rebuild
+
+# Rebuild the entire released year and commit each completed day
+npm run aoc -- solve --year 2024 --rebuild --submit --commit
+
+# Inspect a failed rebuild without submitting or changing state
+npm run aoc -- doctor --year 2024 --day 1 --rebuild
+```
+
+- `--rebuild` may be used with one `--day`, or without it to cover all released days. It is mutually exclusive with `--pending`.
+- An accepted part is generated again and compared locally with its accepted answer. It is **never intentionally reposted**. The oracle answer is withheld from the model, including mismatch feedback; previously generated artifacts from this rebuild are the only solution context supplied.
+- An unaccepted part follows the normal testing/submission path. Without `--submit`, it stops after local validation. With `--submit`, it may submit after a fresh completion check. Part 2 is retrieved after Part 1 passes when it is not already available.
+- Known final days still contain only one computational part. Rebuild does not invent a final-star answer.
+- Work and checkpoints live in `.aoc/ACCOUNT_HASH/rebuild-v1/YEAR/DAY/`, isolated from normal-run artifacts. The input is downloaded for the current account and cached there; legacy inputs are not imported. Cooldown is shared at the account level.
+- Repeating the command resumes this same rebuild, including saved candidates and cumulative attempt limits. It does not spend model calls regenerating completed rebuilds. A new independent rebuild would require a separately versioned run; do not delete checkpoints containing pending submissions.
+- Pending submissions in the other mode block an unaccepted part until reconciled. For uncertain rebuild submissions, run doctor with `--rebuild`; an explicitly reviewed retry uses `--rebuild --day N --submit --retry-uncertain`.
+- Before generation, existing publication files are snapshotted to private `original-files.json`. Only `solution.js`, `solution.test.js`, and `README.md` may be replaced, and only if unchanged since that snapshot (or already identical to the verified output). Concurrent edits and symlinks cause refusal. Original code is never sent to Pi.
+- Automatic rebuild commits use `refactor(aoc): rebuild YEAR day XX in JavaScript`. No push is performed.
+- Already-solved days can be rebuilt and committed with `--rebuild --commit` without allowing live submissions. Unsolved parts will pause until `--submit` is explicitly enabled.
+
+For a rebuild audit, point the read-only audit command at the rebuild namespace:
+
+```sh
+git fetch origin
+node automation/audit-year.js --cache .aoc/ACCOUNT_HASH/rebuild-v1 --year 2024
+```
+
+Legacy Go cleanup details and local backup provenance are documented in [2024/README.md](../2024/README.md). The cleanup does not change any 2025 solution.
 
 ## Artifact and language contract
 
@@ -152,7 +187,7 @@ See the [2025 production retrospective](../benchmarks/2025-production-retrospect
 - **Node permissions are not an OS sandbox or a network-isolation guarantee.** Use an additional container or low-privilege account for untrusted code. Container orchestration is not implemented.
 - Model-generated tests do not prove correctness; AoC judging remains authoritative. Not every puzzle is guaranteed to be solved.
 - Attempts, time, and output size are bounded, but there is **no hard dollar spending cap**.
-- `.aoc` contains private data. `.gitignore` does not remove previously tracked legacy inputs; existing Go inputs and Git history are unchanged.
+- `.aoc` contains private data. Legacy Go files and their tracked input/example files were explicitly backed up and removed from the current tree for the 2024 rebuild. `.gitignore` alone does not untrack files, and old Git history still contains the original data.
 - HTML parsing adapts to the website, not a stable official API. Unexpected structure causes a conservative stop.
 
 ## Offline evaluation

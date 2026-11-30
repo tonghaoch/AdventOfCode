@@ -94,7 +94,22 @@ export function git(root, args) { return execute('git', args, { cwd: root }); }
 export async function ensureClean(root) {
   if ((await git(root, ['status', '--porcelain'])).trim()) throw new Error('Git worktree is not clean. Commit/stash existing work before using --commit.');
 }
-export async function publish(root, year, day, work, commit) {
+export async function snapshotPublishedFiles(root, year, day) {
+  const dir = path.join(root, String(year), `Day${String(day).padStart(2, '0')}`);
+  for (const parent of [path.dirname(dir), dir]) {
+    try { if ((await lstat(parent)).isSymbolicLink()) throw new Error('Refusing symlink in publication path'); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
+  const snapshot = {};
+  for (const file of files) {
+    try {
+      if (!(await lstat(path.join(dir, file))).isFile()) throw new Error('Refusing non-regular publication target');
+      snapshot[file] = await readFile(path.join(dir, file), 'utf8');
+    } catch (e) { if (e.code !== 'ENOENT') throw e; snapshot[file] = null; }
+  }
+  return snapshot;
+}
+export async function publish(root, year, day, work, commit, { rebuild = false, original = null } = {}) {
   const relative = `${year}/Day${String(day).padStart(2, '0')}`;
   const dest = path.join(root, relative);
   // Refuse symlinks in destination paths, and never overwrite pre-existing JS work.
@@ -104,11 +119,12 @@ export async function publish(root, year, day, work, commit) {
   }
   const content = await Promise.all(files.map(f => readFile(path.join(work, f), 'utf8')));
   assertEnglishArtifacts({ solution: content[0], tests: content[1], explanation: content[2] });
+  const current = await snapshotPublishedFiles(root, year, day);
+  if (rebuild && (!original || files.some(file => !Object.hasOwn(original, file)))) throw new Error('Rebuild publication requires a complete original-file snapshot.');
   for (let i = 0; i < files.length; i++) {
-    try {
-      const target = path.join(dest, files[i]);
-      if ((await lstat(target)).isSymbolicLink() || await readFile(target, 'utf8') !== content[i]) throw new Error(`Refusing to overwrite ${target}; artifacts remain in .aoc.`);
-    } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const file = files[i];
+    if (current[file] === content[i]) continue;
+    if (rebuild ? current[file] !== original[file] : current[file] !== null) throw new Error(`Refusing to overwrite changed file ${path.join(dest, file)}; artifacts remain in .aoc.`);
   }
   if (commit) await ensureClean(root);
   await mkdir(dest, { recursive: true });
@@ -118,7 +134,7 @@ export async function publish(root, year, day, work, commit) {
     const changed = (await git(root, ['status', '--porcelain', '--', ...paths])).trim();
     if (changed) {
       await git(root, ['add', '--', ...paths]);
-      await git(root, ['-c', 'core.hooksPath=/dev/null', 'commit', '--only', '-m', `feat(aoc): solve ${year} day ${String(day).padStart(2, '0')} in JavaScript`, '--', ...paths]);
+      await git(root, ['-c', 'core.hooksPath=/dev/null', 'commit', '--only', '-m', `${rebuild ? 'refactor(aoc): rebuild' : 'feat(aoc): solve'} ${year} day ${String(day).padStart(2, '0')} in JavaScript`, '--', ...paths]);
     }
   }
 }

@@ -9,11 +9,13 @@ import { solveDay } from './solver.js';
 import { diagnoseDay } from './doctor.js';
 import { auditYear } from './audit-year.js';
 import { isFinalDay } from './finale.js';
+import { rebuildDay, rebuildCache } from './rebuild.js';
 
 const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- solve --year 2024 --day 12
   npm run aoc -- solve --year 2024 --day 12 --submit --commit
   npm run aoc -- solve --year 2024 --pending --submit --commit
+  npm run aoc -- solve --year 2024 --rebuild --submit --commit
   npm run aoc -- doctor --year 2025 --day 1
 
 Required environment: AOC_SESSION, AOC_USER_AGENT (include contact URL/email).
@@ -23,7 +25,10 @@ Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without exten
 --submit           Permit real AoC answer submissions
 --retry-uncertain  Explicitly authorize one retry of a saved uncertain candidate;
                    requires --submit and --day, rechecks online state and local code
---commit           Commit completed solutions locally; requires --submit and clean Git
+--commit           Commit verified solutions locally; requires --submit or --rebuild and clean Git
+--rebuild          Rewrite released puzzles, including solved ones; resumes its own cache.
+                   Optional --day limits scope; cannot combine with --pending.
+                   Accepted answers are checked locally, never resubmitted.
 --pending          Visit all released days; skip solved parts and recover local artifacts
 doctor performs a read-only authenticated GET and prints status without cookie/answers.
 No push is performed. Unknown submission results stop for manual reconciliation.
@@ -34,7 +39,7 @@ async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     year: { type: 'string' }, day: { type: 'string' }, pending: { type: 'boolean' },
     submit: { type: 'boolean' }, commit: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-    'retry-uncertain': { type: 'boolean' },
+    'retry-uncertain': { type: 'boolean' }, rebuild: { type: 'boolean' },
     attempts: { type: 'string', default: '3' }, timeout: { type: 'string', default: '600' },
   } });
   if (values.help || !positionals.length) return console.log(help);
@@ -44,10 +49,12 @@ async function main() {
   const year = Number(values.year), day = Number(values.day);
   const attempts = Number(values.attempts), timeout = Number(values.timeout) * 1000;
   if (!Number.isInteger(year) || year < 2015 || year > new Date().getUTCFullYear()) throw new Error('Invalid year.');
-  if (!!values.day === !!values.pending) throw new Error('Specify exactly one of --day or --pending.');
+  if (values.rebuild && values.pending) throw new Error('--rebuild and --pending are mutually exclusive.');
+  if (!values.rebuild && !!values.day === !!values.pending) throw new Error('Specify --day, --pending, or --rebuild.');
+  const batch = !!values.pending || (!!values.rebuild && !values.day);
   if (values.day && (!Number.isInteger(day) || day < 1 || day > 25)) throw new Error('Invalid day.');
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20 || !Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 3600000) throw new Error('Invalid attempts (1–20) or timeout (1–3600 seconds).');
-  if (values.commit && !values.submit) throw new Error('--commit requires --submit.');
+  if (values.commit && !values.submit && !values.rebuild) throw new Error('--commit requires --submit or --rebuild.');
   if (values['retry-uncertain'] && (!values.submit || !values.day || values.pending)) throw new Error('--retry-uncertain requires --submit and a single --day.');
   const root = fileURLToPath(new URL('../', import.meta.url));
   const session = process.env.AOC_SESSION;
@@ -60,7 +67,7 @@ async function main() {
   const cache = path.join(root, '.aoc', account);
   if (doctor) {
     console.log('Checking AoC login and completion via GET only; no model or submission.');
-    console.log(JSON.stringify(await diagnoseDay({ client, cache, year, day }), null, 2));
+    console.log(JSON.stringify(await diagnoseDay({ client, cache: values.rebuild ? rebuildCache(cache) : cache, year, day }), null, 2));
     return;
   }
   await mkdir(cache, { recursive: true });
@@ -73,11 +80,13 @@ async function main() {
     if (values.commit) await ensureClean(root);
     const days = await client.calendar(year);
     if (values.day && !days.includes(day)) throw new Error('Requested day is not released or not found.');
-    for (const target of values.pending ? days : [day]) await solveDay({
+    const runDay = values.rebuild ? rebuildDay : solveDay;
+    if (values.rebuild) console.log('Rebuild mode: using an isolated resumable run; old solutions and accepted answers are not supplied to Pi.');
+    for (const target of batch ? days : [day]) await runDay({
       root, cache, client, year, day: target, submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
     });
-    if (values.pending && days.some(target => isFinalDay(year, target))) {
-      const audit = await auditYear({ root, cache, year });
+    if (batch && days.some(target => isFinalDay(year, target))) {
+      const audit = await auditYear({ root, cache: values.rebuild ? rebuildCache(cache) : cache, year });
       console.log('Year-end audit (cached site state and last-fetched remote refs):');
       console.log(JSON.stringify({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind }, null, 2));
     }
