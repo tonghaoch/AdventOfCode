@@ -1,0 +1,7 @@
+[Advent of Code 2024, Day 23](https://adventofcode.com/2024/day/23)
+
+Store each edge in a set from the smaller name to the larger name. For part 1, follow each increasing two-edge path and check for the edge joining its endpoints. Each triangle has exactly one such ordering, so it contributes once if any of its names starts with `t`.
+
+For part 2, start a clique at each possible smallest name. Its candidates are its larger neighbors, in sorted order. After choosing a candidate, keep only later candidates connected to it: those names were already connected to every previous member, so each can extend the new clique. Every clique has a unique increasing sequence of choices. If the current size plus the number of untried candidates cannot beat the best size, skipping those choices cannot lose a larger clique. The best clique is already sorted for output.
+
+Let `L` be the input length, `V` the number of computers, `E` the number of distinct edges, and `D` the maximum number of forward neighbors. With fixed-length names and expected constant-time set lookups, part 1 takes `O(L + E·D)` time. Part 2 takes at most `O(L + V log V + V·(D+1)²·2^D)` time: for each starting name there are at most `2^D` subsets to visit, with at most quadratic work per visit to filter candidates. Pruning often skips most subsets. Space is `O(L + V + E)` for parsing and graph storage, plus `O((D+1)²)` for part 2's active search path and candidate lists.
