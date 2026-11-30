@@ -2,7 +2,19 @@
 
 Welcome to my Advent of Code solutions! 🎄
 
-This repository contains my solutions to the Advent of Code puzzles, written in Go (Golang). Every day, a new challenge is released, and I try to solve it using clean, efficient code while learning new things along the way.
+This repository contains my Advent of Code solutions. Existing solutions are written in Go; new automated solutions use JavaScript (Node.js).
+
+## JavaScript + Pi Automation
+
+A Node.js CLI can discover released puzzles, ask Pi to generate JavaScript solutions, run tests, optionally submit answers to Advent of Code, and commit completed solutions locally.
+
+```bash
+npm ci --ignore-scripts
+npm test
+npm run aoc -- --help
+```
+
+See [automation/README.md](automation/README.md) for credentials, usage, safety boundaries, and recovery. Submission and Git commits are opt-in; no push is performed. Puzzle statements and personal inputs stay in the ignored `.aoc/` directory. Existing tracked inputs are not modified by this tool.
 
 ## About Advent of Code
 
@@ -10,7 +22,7 @@ This repository contains my solutions to the Advent of Code puzzles, written in 
 
 ## My Approach
 
-- **Language:** Go (Golang)
+- **Language:** JavaScript (Node.js) for new automated solutions; Go (Golang) for existing solutions.
 - **Style:** I aim for clean, readable, and efficient code while solving the problems. Each day's solution is contained in its own folder for easy navigation.
 - **Commit Frequency:** I commit solutions daily, typically after solving both parts of the problem.
 

@@ -1,0 +1,124 @@
+import path from 'node:path';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish } from './runtime.js';
+
+export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
+  generateImpl = generate, verifyImpl = verify, publishImpl = publish }) {
+  const dir = path.join(cache, String(year), String(day));
+  const work = path.join(dir, 'work');
+  await mkdir(dir, { recursive: true });
+  const stateFile = path.join(dir, 'state.json');
+  const state = await jsonRead(stateFile, { parts: {} });
+  const save = () => jsonWrite(stateFile, state);
+  let puzzle = await client.puzzle(year, day);
+  await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
+  let input;
+  try { input = await readFile(path.join(dir, 'input.txt'), 'utf8'); }
+  catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+    input = await client.input(year, day);
+    await writeFile(path.join(dir, 'input.txt'), input, { mode: 0o600 });
+  }
+  for (let part = 1; part <= 2; part++) {
+    const p = state.parts[part] ??= { attempts: 0, wrong: [] };
+    if (puzzle.answers[part - 1] !== undefined || puzzle.complete) {
+      p.correct = true;
+      delete p.inflight;
+      await save();
+      continue;
+    }
+    const retryPending = !!p.inflight && retryUncertain;
+    if (p.inflight && !retryPending) throw new Error(`Day ${day} part ${part}: previous submission outcome uncertain. Check AoC manually; no automatic resubmission. See state.json.`);
+    if (retryPending && (!submit || state.artifactPart !== part || !state.artifacts || !p.candidate || p.candidate !== p.inflight.answer || p.wrong.includes(p.candidate))) throw new Error('Cannot retry uncertain submission: missing/mismatched/rejected saved candidate. State retained.');
+    const sharedCooldown = await jsonRead(path.join(cache, 'cooldown.json'), { until: 0 });
+    const cooldownUntil = Math.max(state.cooldownUntil || 0, sharedCooldown.until);
+    if (cooldownUntil > Date.now()) throw new Error(`AoC cooldown until ${new Date(cooldownUntil).toISOString()}. Rerun later.`);
+    if (!puzzle.articles[part - 1]) {
+      console.log(`Day ${day}: next part unavailable or final-star special case; finish/check it on AoC manually.`);
+      return;
+    }
+    let accepted = false;
+    let reusable = state.artifactPart === part && !!p.candidate && !p.wrong.includes(p.candidate);
+    while (p.attempts < attempts || reusable) {
+      const reuse = reusable;
+      reusable = false;
+      if (!reuse) p.attempts++;
+      await save();
+      console.log(`${year} day ${day} part ${part}: ${reuse ? 'revalidate saved candidate' : `Pi attempt ${p.attempts}/${attempts}`}`);
+      try {
+        const artifacts = reuse ? state.artifacts : await generateImpl({ year, day, part, puzzle: puzzle.articles, previous: state.artifacts, feedback: p.feedback, wrongAnswers: p.wrong }, timeout);
+        await saveArtifacts(work, artifacts);
+        const answer = await verifyImpl(work, input, part);
+        // Reject regressions before sending any new answer.
+        for (let earlier = 1; earlier < part; earlier++) {
+          const expected = puzzle.answers[earlier - 1];
+          if (expected !== undefined && await verifyImpl(work, input, earlier) !== expected) throw new Error(`Regression in part ${earlier}.`);
+        }
+        if (p.wrong.includes(answer)) throw new Error('Generated a previously rejected answer.');
+        if (retryPending && answer !== p.inflight.answer) throw new Error('Saved code no longer reproduces the pending answer; retry refused.');
+        state.artifacts = artifacts;
+        state.artifactPart = part;
+        p.candidate = answer;
+        await save();
+      } catch (e) {
+        p.feedback = e.message;
+        await save();
+        console.log(`Local generation/verification failed: ${e.message.slice(0, 400)}`);
+        if (retryPending) throw e; // Never regenerate or clear uncertain state during explicit retry.
+        continue;
+      }
+      if (!submit) {
+        console.log(`Day ${day} part ${part}: locally verified. Candidate and artifacts saved in ${dir}. No AoC submission or Git commit.`);
+        return;
+      }
+      // Durable intent before POST. A crash or ambiguous reply requires manual reconciliation.
+      if (retryPending) {
+        (p.submissionHistory ??= []).push({ ...p.inflight, diagnostic: p.lastSubmissionError, resolution: 'operator-authorized retry after fresh online check and local revalidation' });
+      }
+      p.inflight = { answer: p.candidate, at: new Date().toISOString() };
+      await save();
+      console.log(`${year} day ${day} part ${part}: submitting to AoC (POST; will not auto-retry)`);
+      let result;
+      try { result = await client.submit(year, day, part, p.candidate); }
+      catch (error) {
+        p.lastSubmissionError = error.diagnostic ?? { phase: 'submission', detail: 'Failed; outcome uncertain' };
+        await save();
+        throw error;
+      }
+      p.feedback = result.text;
+      if (result.status === 'correct') {
+        p.correct = true;
+        delete p.inflight;
+        accepted = true;
+        await save();
+        puzzle = await client.puzzle(year, day);
+        await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
+        if (!puzzle.complete && puzzle.answers[part - 1] !== p.candidate) throw new Error('Accepted response not reflected on puzzle page; stopped.');
+        break;
+      }
+      if (['wrong', 'cooldown'].includes(result.status)) {
+        delete p.inflight;
+        if (result.status === 'wrong') p.wrong.push(p.candidate);
+        state.cooldownUntil = Date.now() + result.wait * 1000;
+        await jsonWrite(path.join(cache, 'cooldown.json'), { until: state.cooldownUntil });
+        await save();
+        throw new Error(`AoC ${result.status}; paused until ${new Date(state.cooldownUntil).toISOString()}.`);
+      }
+      await save();
+      throw new Error('Ambiguous AoC response; stopped. Rerun to reconcile online completion; never blindly retry.');
+    }
+    if (!accepted) throw new Error(`Day ${day} part ${part}: attempt limit reached. Increase --attempts explicitly to allow further work.`);
+  }
+  if (puzzle.complete || puzzle.answers.length >= 2) {
+    if (state.artifacts) {
+      await saveArtifacts(work, state.artifacts);
+      for (let part = 1; part <= puzzle.answers.length; part++) {
+        if (await verifyImpl(work, input, part) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
+      }
+      await publishImpl(root, year, day, work, commit);
+      state.published = true;
+      await save();
+      console.log(`Day ${day}: published JavaScript solution${commit ? ' and committed locally' : ''}.`);
+    } else console.log(`Day ${day}: already completed on AoC; no generated solution to publish.`);
+  }
+}

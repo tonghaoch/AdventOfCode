@@ -1,0 +1,8 @@
+node_modules/
+.aoc/
+.env
+.env.*
+!.env.example
+# Personal puzzle data must stay local (already tracked files are unaffected).
+**/input.txt
+**/puzzle.html

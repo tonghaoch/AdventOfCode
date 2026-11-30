@@ -1,0 +1,18 @@
+{
+  "id": "2025-dev-v1",
+  "year": 2025,
+  "developmentDays": [1, 3, 5, 8, 10, 12],
+  "holdoutDays": [2, 4, 6, 7, 9, 11],
+  "pilotDays": [1, 10],
+  "excludedParts": ["12-2"],
+  "provider": "github-copilot",
+  "model": "gpt-6.2-astra",
+  "thinking": "high",
+  "arms": ["single", "selftest"],
+  "maxSelfTestsPerSession": 3,
+  "maxSessions": 8,
+  "maxModelTurns": 20,
+  "sessionTimeoutMs": 240000,
+  "totalTimeoutMs": 1200000,
+  "notes": "Frozen before inference. Paired whole-day split across early/middle/late days; not random. Independent part scoring, not a simulated AoC unlock workflow. Holdout execution is disabled. No knowledge arm until development failures justify one."
+}
