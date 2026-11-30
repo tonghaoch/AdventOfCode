@@ -41,9 +41,10 @@ try {
   const task = { year: 2025, day: input.day, part: input.part, puzzle: input.puzzle };
   await session.prompt(`Solve the task below. Produce ESM JavaScript using no external dependencies.
 Return final JSON with three string properties: solution, tests, explanation.
+All artifact prose, comments, identifiers, test names, and documentation must be in English.
 solution exports solve(input, part), returning a string, bigint or safe integer; no file/network access or top-level output.
 tests uses node:test and node:assert/strict, importing solve from './solution.js'. Include meaningful, hand-verifiable tests for the requested part. Use original small inputs; do not copy personal inputs into artifacts.
-explanation is original Chinese Markdown explaining the algorithm and complexity, with a puzzle link; no copied statement.
+explanation is original English Markdown explaining the algorithm and complexity, with a puzzle link; no copied statement.
 ${input.arm === 'selftest' ? 'You have self_test. Use it before finalizing, inspect failures and fix them. At most 3 tool executions and 4 model turns, including the final answer. No judge feedback is available.' : 'No tools or repair turns are available. Return your best complete artifacts now.'}
 Task data:\n${JSON.stringify(task)}`);
   const last = session.messages.filter(m => m.role === 'assistant').at(-1);

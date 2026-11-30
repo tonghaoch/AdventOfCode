@@ -91,6 +91,21 @@ test('full mocked two-part workflow and resume without resubmitting', async t =>
   await solveDay(f.options);
   assert.deepEqual(f.counts(), { posts: 2, generations: 2, publications: 2 });
 });
+test('resume prefers translated published files over historical cached prose', async t => {
+  const f = await fixture(t);
+  await solveDay(f.options);
+  const published = { ...artifacts, explanation: '# Reviewed English explanation' };
+  await saveArtifacts(path.join(f.options.root, '2024/Day01'), published);
+  const stateFile = path.join(f.options.cache, '2024/1/state.json');
+  const state = await f.state();
+  state.artifacts.explanation = '\u4e2d\u6587';
+  await writeFile(stateFile, JSON.stringify(state));
+  await solveDay({ ...f.options, publishImpl: async (_root, _year, _day, work) => {
+    assert.equal(await readFile(path.join(work, 'README.md'), 'utf8'), published.explanation);
+  } });
+  assert.equal((await f.state()).artifacts.explanation, '\u4e2d\u6587'); // Preserve historical output.
+  assert.equal(f.counts().generations, 2);
+});
 test('dry run never submits or publishes', async t => {
   const f = await fixture(t);
   await solveDay({ ...f.options, submit: false, commit: false });

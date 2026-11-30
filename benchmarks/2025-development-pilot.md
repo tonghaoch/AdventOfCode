@@ -1,97 +1,99 @@
-# 2025 开发集：冻结数据与受限自测首轮
+# 2025 Development Pilot: Frozen Data and Restricted Self-testing
 
-协议：`2025-dev-v1`；数据版本：`2025-v2`。运行日期：2026-11-30。
+Protocol: `2025-dev-v1`. Dataset: `2025-v2`. Run date: 2026-11-30.
 
-> 后续补测：Day 10 Part 2 已在新数据版本中补齐，见 [独立补测报告](2025-day10-part2.md)。以下保留首轮运行时的数据状态与结果，不回写历史阻塞记录。
+> Day 10 Part 2 was later recovered in a new dataset; see the [separate follow-up](2025-day10-part2.md). This report preserves the initial data status and results rather than rewriting historical blocked cases.
 
-## 划分（在推理之前固定）
+This report was translated into English without changing measurements. Historical workers requested Chinese explanations; current workers require English. Original private artifacts remain unchanged, and the prompt change requires a new protocol for fresh inference.
 
-- 开发集：Day **1、3、5、8、10、12**，11 个编程 part。
-- 留出集：Day **2、4、6、7、9、11**，12 个编程 part。
-- 同日两部分不跨集合。Day 12 Part 2 是最终星星条件，不当作独立算法题。
-- 首轮预定 Day **1、10**，两个部分、两个模式，共 8 个评测单元。
-- 这是跨早中晚期的人工划分，不是随机样本。**留出题没有执行模型评测，也未用于分析参考解法或制作 knowledge。**
+## Split fixed before inference
 
-配置在 [`2025-protocol.json`](2025-protocol.json)，公开语料元数据在 [`2025-data-index.json`](2025-data-index.json)。
+- Development: Days **1, 3, 5, 8, 10, 12**, totaling 11 computational parts.
+- Holdout: Days **2, 4, 6, 7, 9, 11**, totaling 12 computational parts.
+- Both parts of a day stay together. Day 12 Part 2 is a final-star condition, not a separate algorithm task.
+- The initial pilot scheduled Days **1 and 10**, both parts, and both modes: eight evaluation units.
+- The early/middle/late coverage split is manually selected, not random. **No holdout model evaluation was run, and holdout reference solutions were not analyzed or used to build knowledge.**
 
-## 数据质量检查
+Configuration: [`2025-protocol.json`](2025-protocol.json). Public metadata: [`2025-data-index.json`](2025-data-index.json).
 
-已配对 **23/23** 个 part 的 input 与期望答案，但不能把这等同于 23 个 part 都能评测。
+## Data quality
 
-| 数据 | 来源与状态 |
+Inputs and expected answers were paired for **23/23** computational parts. That did not mean every part was ready to evaluate.
+
+| Data | Source and status |
 | --- | --- |
-| input 与期望答案 | fornwall/advent-of-code，固定提交 `b5d0e7174867376590824db91057aac21f11f8f4`，同日输入及 Rust 测试断言 |
-| Part 1 题面 | 官方公开页面 `https://adventofcode.com/2025/day/DAY`，保存首个题面 article 与哈希 |
-| Part 2 候选题面 | jtreeves/advent_of_code_2025，固定提交 `b35f2ec0126e814d46dec2f8630532dd7a83aa4e`，仅提取 Problem 区段，排除 Solution |
-| Day 1 Part 2 | 人工检查镜像的规则、样例、整圈旋转警告和目标；允许开发集试跑。未通过登录态与官方 Part 2 逐字核验 |
-| 其他 Part 2 | **阻塞**。镜像有改写摘要，例如 Day 10 缺原题内容、包含额外说明；不能直接用作无知识基准 |
-| Day 1 标准答案 | 另写逐点击模拟器核验两个真实答案，与仓库断言一致 |
-| 其他标准答案 | 已有同一提交的配对断言；独立交叉核验待完成 |
+| Inputs and expected answers | fornwall/advent-of-code, commit `b5d0e7174867376590824db91057aac21f11f8f4`; matching daily input and Rust assertions |
+| Part 1 statements | Official public pages at `https://adventofcode.com/2025/day/DAY`; first statement article and hash retained |
+| Part 2 candidates | jtreeves/advent_of_code_2025, commit `b35f2ec0126e814d46dec2f8630532dd7a83aa4e`; only Problem sections extracted, excluding Solution |
+| Day 1 Part 2 | Mirror manually checked for rules, examples, full-revolution warning, and objective; admitted for development testing, not compared word-for-word against authenticated official Part 2 |
+| Other Part 2 statements | **Blocked**: some mirrors are abridged rewrites, such as Day 10, which omits original content and adds explanation; unsuitable for an unassisted baseline without review |
+| Day 1 expected answers | Independently implemented click-by-click simulation matched both repository assertions |
+| Other expected answers | Paired assertions available; independent cross-check pending |
 
-因此当前可用题面 **13/23**：12 个官方 Part 1 和开发集 Day 1 Part 2。其余 **10 个 Part 2** 待补可靠题面。可用不代表已全部实测。
+At this stage **13/23 statements** were approved: 12 official Part 1 statements and development Day 1 Part 2. Ten Part 2 statements still needed reliable sources. Approval does not imply that every approved case was evaluated.
 
-初次收集的 `2025-v1` 只作为被否决的候选数据保留在本地，**没有用于模型推理**。发现改写题面后创建 `2025-v2`，没有在同一冻结版本上静默替换后继续评测。
+The initially collected `2025-v1` remains a rejected local candidate dataset and **was never used for inference**. After detecting rewritten statements, `2025-v2` was created instead of silently modifying and continuing a frozen dataset.
 
-输入、原始第三方源码、包含答案的源文档、题面和模型产物全部留在忽略目录 `.aoc/`。公开索引只有来源、哈希和审查状态，不含 input、题面正文或标准答案。
+Inputs, third-party source code, answer-bearing source documents, statements, and model artifacts remain under ignored `.aoc/`. The public index contains provenance, hashes, and review status, not input content, statement text, or expected answers.
 
-## 两种模式与限制
+## Modes and limits
 
-固定 `github-copilot/gpt-6.2-astra`，`high`，Pi SDK 1.6.0。
+Fixed model: `github-copilot/gpt-6.2-astra`, thinking `high`, Pi SDK 1.6.0.
 
 ### single
 
-- 无工具、无 skills、无额外 knowledge。
-- 最多 1 次模型请求；返回完整 JS 解法、原创测试、说明。
+- No tools, skills, or additional knowledge.
+- At most one model request returning the complete JavaScript solution, original tests, and explanation.
 
 ### selftest
 
-- 只有自定义 `self_test`，不是拥有完整 bash/read/write 权限的默认 Pi。
-- 该工具只接受候选源码和 node:test 源码，在新建临时目录运行；不接受路径或 shell 命令。
-- 最多 3 次测试执行、4 次模型请求（包括最终输出）。可根据自己的测试结果修复。
-- 不提供隐藏 input、标准答案或参考实现；没有 AoC/Git 工具。
+- Only the custom `self_test` tool, not a default Pi agent with unrestricted bash/read/write.
+- Accepts candidate source and node:test source, runs in a fresh temporary directory, and accepts neither file paths nor shell commands.
+- At most three test executions and four model requests, including final output. Repairs may use the model's own test feedback.
+- No hidden input, expected answers, reference implementation, AoC tools, or Git tools.
 
-两组使用相同题面、模型、effort、最终评分方法、单会话时限。A/B 的请求预算不同是有意设计：此处测量工具与额外推理机会的组合，不是同 token 预算消融实验。未来 knowledge 对照应复用 selftest 的相同预算。
+Both arms use the same statements, model, effort, final scoring, and session timeout. Their request budgets intentionally differ: this compares tools plus extra reasoning opportunities, not equal-token-budget ablation. A future knowledge arm should reuse the selftest budget.
 
-### 整轮预算
+### Whole-run budget
 
-- 最多 8 个会话、20 个模型请求名额；每个会话启动前预留完整额度。
-- 每会话 240 秒，整轮 1200 秒；启动模型前为最终测试/判分预留时间。
-- SDK 自动重试、compaction、cache warming 关闭；流式模型入口在请求前检查上限。
-- 崩溃/中断消耗已预留名额，不会重跑“刷成功”。
-- 这是请求与时长预算，**不是美元硬上限**。账本在本地 `ledger.json`。
+- At most eight sessions and 20 model-request slots; each session reserves its full allocation before starting.
+- 240 seconds per session and 1,200 seconds for the experiment, with time reserved for final tests and grading.
+- SDK automatic retries, compaction, and cache warming disabled. The streaming entry point checks its request limit before calling the provider.
+- Interrupted sessions consume reserved slots; they are not silently rerun to improve results.
+- These are request and time limits, **not a hard dollar cap**. The local ledger is `ledger.json`.
 
-生成代码使用精简环境与 Node 权限：只允许读取该测试目录，不授予文件写入或启动子进程权限。**这不是完整 OS 沙箱，也不是网络隔离保证**。适合受控实验，不应宣称能安全执行任意恶意代码。
+Generated code uses a minimal environment and Node permissions allowing reads only within its test directory, not writes or subprocess creation. **This is not an OS sandbox or a network-isolation guarantee**, and is not claimed safe for arbitrary malicious code.
 
-## 实测结果
+## Results
 
-| 题目 | single | selftest | selftest 实际行为 |
+| Task | single | selftest | Observed selftest behavior |
 | --- | --- | --- | --- |
-| Day 1 Part 1 | 通过，38.9s | 通过，25.5s | 1 次测试通过，2 次模型请求 |
-| Day 1 Part 2 | 通过，27.4s | 通过，29.2s | 1 次测试通过，2 次模型请求 |
-| Day 10 Part 1 | 通过，37.0s | 通过，33.3s | 1 次测试通过，2 次模型请求 |
-| Day 10 Part 2 | 数据阻塞，未调用模型 | 数据阻塞，未调用模型 | 待完整可靠题面 |
+| Day 1 Part 1 | Passed, 38.9 s | Passed, 25.5 s | One passing test execution, two model requests |
+| Day 1 Part 2 | Passed, 27.4 s | Passed, 29.2 s | One passing test execution, two model requests |
+| Day 10 Part 1 | Passed, 37.0 s | Passed, 33.3 s | One passing test execution, two model requests |
+| Day 10 Part 2 | Data-blocked; no inference | Data-blocked; no inference | Awaiting a complete reliable statement |
 
-- single：计划 4，执行 3，通过 **3/3**，数据阻塞 1。
-- selftest：计划 4，执行 3，通过 **3/3**，数据阻塞 1。
-- 共有 **3 个不同 part**，不是 6 道独立题；六次会话是两个实验组。
-- 总计 9 次模型请求。single 约 103.2 秒；selftest 约 88.0 秒。
-- SDK totalTokens：single 8,693；selftest 18,876。
-- SDK 目录估价：single 约 US$0.1956；selftest 约 US$0.2727。**均不是 Copilot 供应商实际账单**。
-- 各组顺序运行、样本极小、缓存状态和响应耗时可变，不能由这几个时间数值推断自测模式更快。
+- `single`: four scheduled, three attempted, **3/3 passed**, one data-blocked.
+- `selftest`: four scheduled, three attempted, **3/3 passed**, one data-blocked.
+- These are **three distinct parts**, not six independent tasks; six sessions cover two experimental arms.
+- Nine model requests total. Runtime: approximately 103.2 seconds for single and 88.0 seconds for selftest.
+- SDK `totalTokens`: 8,693 for single; 18,876 for selftest.
+- SDK catalog estimates: approximately US$0.1956 and US$0.2727, **not actual provider billing**.
+- Sequential execution, tiny sample size, and variable cache/network conditions prevent concluding that selftest is faster from these timings.
 
-每个 part 在独立会话评分。Part 2 收到同日 Part 1+2 的题面，但不收到先前候选代码或隐藏答案。这不是网站解锁或全年完赛流程测试。
+Each part is scored in an independent session. Part 2 receives both statements but not previous candidate code or hidden answers. This does not test website unlock sequencing or full-year completion.
 
-所有通过均包括模型生成测试通过、真实 input 运行和与冻结标准答案精确匹配。标准答案不会作为修复反馈返给模型。
+Every passing result includes generated tests, real-input execution, and an exact match with the frozen expected answer. Expected answers are never returned to the model as repair feedback.
 
-### 目前不能得出的结论
+### Conclusions not supported
 
-- 不能说 2025 全年正确率是 100%。
-- 不能证明 selftest 比 single 更准：本轮两者都成功，且工具从未遇到失败，不足以验证真实难题修复收益。
-- 单元测试已验证工具可以返回失败、接受修正版并限制执行次数；这不替代真实模型失败修复实验。
-- 不能证明 knowledge 有收益；本轮未制作也未使用知识库。
-- 公开历史题可能存在预训练污染；本轮隔离参考解法不等于排除训练污染。
+- The results do not establish 100% accuracy across 2025.
+- They do not establish that selftest is more accurate: both arms succeeded, and no tool call encountered a failure requiring repair.
+- Unit tests verify failure reporting, corrected-code acceptance, and execution limits, but do not replace a real model repair experiment.
+- No knowledge-base benefit was demonstrated; no knowledge base was created or used.
+- Public historical puzzles may have appeared in pretraining. Runtime reference isolation does not eliminate that possibility.
 
-## 运行与恢复
+## Commands and recovery
 
 ```sh
 npm ci --ignore-scripts
@@ -100,17 +102,17 @@ node automation/dataset-2025.js
 node automation/evaluate-2025.js
 ```
 
-不需要 AoC cookie，不提交答案，不创建当前 repo 的 Git commit。
+No AoC cookie, real answer submission, or commit in this repository is needed for evaluation.
 
-- 数据集：`.aoc/datasets/2025-v2/`。
-- 实验：`.aoc/evaluations/2025-dev-v1/`，包含账本、结果、实际给模型的任务、产物和用量。
-- 重复执行复用所有已记录结果，包括错误或中断，不再消费模型请求。
-- 代码、依赖锁、协议或数据的指纹变化时拒绝混跑。改进实验需要新协议 ID；语料变化需要新数据版本。不要删掉失败结果再冒充第一次运行。
-- 锁文件因崩溃残留时，先确认没有旧进程再移除。
+- Dataset: `.aoc/datasets/2025-v2/`.
+- Experiment: `.aoc/evaluations/2025-dev-v1/`, including ledger, results, actual model tasks, artifacts, and usage.
+- With matching fingerprints, repeated execution reuses recorded results, including errors and interruptions, rather than spending more requests.
+- Changes to code, dependency lock, protocol, or dataset prevent mixed runs. Use a new protocol ID for improved experiments and a new dataset version for data changes. Do not delete failures to pretend a rerun was the first attempt.
+- Remove a stale crash lock only after confirming that the previous process has stopped.
 
-## 下一步
+## Planned follow-up at the time of this run
 
-1. 寻找并审查剩余 10 个 Part 2 的完整来源，优先开发集 Day 10；不从摘要猜补。
-2. 为非 Day 1 的参考答案增加独立核验；未经核验的来源信任边界继续明确记录。
-3. 用新的冻结协议扩展开发集，保留所有失败类型，再决定是否制作通用知识。
-4. 有真实开发集失败后，比较受限修复和 knowledge 的增益；配置冻结后再开放留出集。
+1. Find and review the remaining ten Part 2 statements, prioritizing development Day 10 rather than reconstructing it from a summary.
+2. Independently verify non-Day-1 reference answers and keep source trust boundaries explicit.
+3. Expand development evaluation under a new frozen protocol, preserving failure categories before deciding whether general knowledge is needed.
+4. Once genuine development failures exist, compare restricted repair and knowledge support, freeze the resulting configuration, and only then open the holdout set.

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish } from './runtime.js';
+import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
   generateImpl = generate, verifyImpl = verify, publishImpl = publish }) {
@@ -110,8 +110,11 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     if (!accepted) throw new Error(`Day ${day} part ${part}: attempt limit reached. Increase --attempts explicitly to allow further work.`);
   }
   if (puzzle.complete || puzzle.answers.length >= 2) {
-    if (state.artifacts) {
-      await saveArtifacts(work, state.artifacts);
+    // Prefer the current published files over stale cached prose, but still verify
+    // their code against online answers. Never replace later human edits from cache.
+    const published = state.published ? await readPublishedArtifacts(root, year, day) : null;
+    if (published || state.artifacts) {
+      await saveArtifacts(work, published ?? state.artifacts);
       for (let part = 1; part <= puzzle.answers.length; part++) {
         if (await verifyImpl(work, input, part) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
       }

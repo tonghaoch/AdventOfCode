@@ -37,12 +37,20 @@ export async function jsonWrite(file, value) {
   await writeFile(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   await rename(`${file}.tmp`, file);
 }
+export function assertEnglishArtifacts(artifacts) {
+  // Regression guard for CJK prose; prompts remain responsible for English in general.
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  for (const key of ['solution', 'tests', 'explanation']) {
+    if (cjk.test(artifacts[key] ?? '')) throw new Error(`Artifact ${key} contains non-English CJK text. Rewrite it in English before saving or publishing.`);
+  }
+}
 export function parseArtifacts(text) {
   const clean = text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
   const value = JSON.parse(clean);
   for (const key of ['solution', 'tests', 'explanation']) {
     if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 200000) throw new Error(`Invalid artifact: ${key}`);
   }
+  assertEnglishArtifacts(value);
   return value;
 }
 export async function generate(task, timeout) {
@@ -51,6 +59,7 @@ export async function generate(task, timeout) {
   }));
 }
 export async function saveArtifacts(dir, artifacts) {
+  assertEnglishArtifacts(artifacts);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'package.json'), '{"type":"module"}\n');
   for (const [i, value] of [artifacts.solution, artifacts.tests, artifacts.explanation].entries()) await writeFile(path.join(dir, files[i]), value);
@@ -71,6 +80,16 @@ export async function verify(dir, input, part) {
   if (!answer || answer.length > 200 || /\s/.test(answer)) throw new Error('Answer must be a single nonempty token, at most 200 characters.');
   return answer;
 }
+export async function readPublishedArtifacts(root, year, day) {
+  const dir = path.join(root, String(year), `Day${String(day).padStart(2, '0')}`);
+  try {
+    for (const p of [path.join(root, String(year)), dir, ...files.map(f => path.join(dir, f))]) {
+      if ((await lstat(p)).isSymbolicLink()) throw new Error('Refusing symlink in published artifacts');
+    }
+    const [solution, tests, explanation] = await Promise.all(files.map(f => readFile(path.join(dir, f), 'utf8')));
+    return parseArtifacts(JSON.stringify({ solution, tests, explanation }));
+  } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
 export function git(root, args) { return execute('git', args, { cwd: root }); }
 export async function ensureClean(root) {
   if ((await git(root, ['status', '--porcelain'])).trim()) throw new Error('Git worktree is not clean. Commit/stash existing work before using --commit.');
@@ -84,6 +103,7 @@ export async function publish(root, year, day, work, commit) {
     catch (e) { if (e.code !== 'ENOENT') throw e; }
   }
   const content = await Promise.all(files.map(f => readFile(path.join(work, f), 'utf8')));
+  assertEnglishArtifacts({ solution: content[0], tests: content[1], explanation: content[2] });
   for (let i = 0; i < files.length; i++) {
     try {
       const target = path.join(dest, files[i]);

@@ -31,10 +31,11 @@ try {
   } else {
   await session.prompt(`Solve year ${task.year}, day ${task.day}, part ${task.part}.
 Return JSON with exactly three string properties: solution, tests, explanation.
+All artifact prose, comments, identifiers, test names, and documentation must be in English, regardless of the task or previous artifacts' language.
 solution: ESM source exporting solve(input, part), returning a string, bigint or SAFE integer.
 No file access, network, external dependencies or top-level printing. Preserve previously working parts.
 tests: ESM node:test tests importing solve from './solution.js'. Include meaningful assertions for the requested part and earlier implemented parts. Use your OWN small hand-verifiable test inputs, not copied official examples or personal input.
-explanation: original Chinese Markdown with algorithm and complexity and puzzle URL https://adventofcode.com/${task.year}/day/${task.day}; no copied statement or input.
+explanation: original English Markdown with algorithm and complexity and puzzle URL https://adventofcode.com/${task.year}/day/${task.day}; no copied statement or input.
 Use BigInt where needed. The host runs tests and your solution and returns feedback in subsequent attempts.
 Task data follows:\n${JSON.stringify(task)}`);
   const messages = session.messages.filter(m => m.role === 'assistant');
