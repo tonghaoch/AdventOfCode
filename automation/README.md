@@ -47,6 +47,30 @@ npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
 - Wrong answers pause execution until the stored account-wide cooldown expires. Switching days does not bypass it.
 - Final-star actions are separate from computational parts. Known finales (2015-2024 Day 25 and 2025 Day 12) generate only Part 1. After its solution is verified and published, the existing workflow automatically checks and submits the final-star form when `--submit` is enabled. No extra command or routine human click is needed. Unknown event schedules require metadata review.
 
+## Waiting for a scheduled release
+
+Use `--wait` with one day in the existing solve workflow:
+
+```sh
+npm run aoc -- solve --year 2026 --day 1 --wait --submit --commit
+```
+
+AoC releases puzzles at **00:00 EST (UTC-5)** on December's matching day: **05:00 UTC**, or **13:00 in Beijing (UTC+8)**. Scheduling uses `Date.UTC`, not the computer's local timezone or an EDT offset. See the [official unlock-time FAQ](https://adventofcode.com/about#faq_unlocktime).
+
+- If started before release, the process displays the target time and a periodic countdown. It waits until the release time plus a three-second buffer, without starting Pi or polling AoC.
+- If started at or after release, it checks immediately. A listed day continues through the normal solve, optional submission, publication, and optional commit workflow.
+- Near release, a missing calendar link permits up to five calendar checks, 15 seconds apart, within a two-minute release grace period. A historical missing day fails after one lookup. HTTP, authentication, network, and parsing exceptions are propagated immediately rather than treated as release delays.
+- Known nonexistent dates are rejected before waiting, such as 2025 Day 13. For years without known day-count metadata, the program cannot prove the date exists in advance; it stops after bounded checks if the day never appears. Release waiting does not add final-day metadata for new events.
+- Only `solve --day N --wait` is supported. It can also use `--rebuild`, but not `--pending`, whole-year rebuild without `--day`, or `doctor`. Existing year validation still applies: 2015 through the current UTC year.
+- `--timeout` remains the per-Pi-call timeout. It does not limit or reset the release wait. The wait does not extend into repeated future daily releases.
+- Sleep is split into at most one-minute timers, avoiding Node's long-timer overflow and allowing wall-clock rechecks. Countdown messages are hourly while more than an hour remains, then approximately once per minute.
+- The waiting phase holds no global run lock and writes no task checkpoint. It acquires the usual lock only after confirming release. If another solver is active then, it refuses to start a second solve. With `--commit`, a clean worktree is required both before waiting and immediately before solving.
+- Ctrl+C cancels waiting, including an in-flight calendar request, without starting Pi or leaving a wait-owned lock; the CLI exits with code 130. Rerun the same command to schedule again or continue after release.
+
+Keep the terminal and Node process running. **This does not wake a sleeping computer or restart a closed process.** After sleep, it rechecks the wall clock on resumption; it cannot guarantee execution at the original deadline. OS wake-up scheduling would require Windows Task Scheduler and suitable hardware/power settings, which this feature does not configure.
+
+The AoC cookie must remain valid when the release check occurs. Login and connectivity are checked then, not by repeated pre-release requests. Tests use simulated clocks and mocked HTTP; implementation testing does not schedule real future model calls or submissions.
+
 ## Rebuilding already-solved puzzles
 
 Normal `--pending` mode skips accepted parts. Use `--rebuild` to write fresh JavaScript implementations even when the AoC account already has their stars:

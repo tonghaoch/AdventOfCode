@@ -28,9 +28,14 @@ npm run aoc -- solve --year 2024 --day 1 --rebuild --submit --commit
 
 # Rebuild every released day, resuming after interruptions
 npm run aoc -- solve --year 2024 --rebuild --submit --commit
+
+# Wait for one scheduled release without starting Pi early
+npm run aoc -- solve --year 2026 --day 1 --wait --submit --commit
 ```
 
 `--submit` permits submission only for parts that are not already accepted, and automatically claims an available final star after the final day's computational solution is published. Already-claimed final stars are skipped; no separate command is needed. `--commit` creates local English commits after verification and requires a clean worktree. No automatic push is performed. Both the original solver and rebuild mode keep durable state under ignored `.aoc/` storage; rebuild mode uses its own namespace and never provides old solutions or reference answers to the model.
+
+`--wait` supports a single day and schedules its release check for midnight EST (05:00 UTC), with a small buffer when waiting before release. It does not poll AoC before release or consume model calls while waiting. Keep the process running: it cannot wake a sleeping computer or restart a closed terminal. See the automation guide for bounded post-release checks and cancellation.
 
 Each published day contains:
 
