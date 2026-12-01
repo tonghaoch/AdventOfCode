@@ -1,4 +1,5 @@
 import { load } from 'cheerio';
+import { setTimeout as delay } from 'node:timers/promises';
 import { aocNetworkError } from './network-error.js';
 import { completedEventYear, isFinalDay } from './finale.js';
 
@@ -96,14 +97,15 @@ export class AocClient {
     this.last = 0;
     this.onRedirect = onRedirect;
   }
-  async request(path, body) {
-    await new Promise(resolve => setTimeout(resolve, Math.max(0, this.last + this.interval - Date.now())));
+  async request(path, body, { signal: externalSignal } = {}) {
+    await delay(Math.max(0, this.last + this.interval - Date.now()), undefined, { signal: externalSignal });
     this.last = Date.now();
     let method = body ? 'POST' : 'GET';
     let url = new URL(path, 'https://adventofcode.com');
     if (url.origin !== 'https://adventofcode.com' || url.username || url.password) throw new Error('Unsafe AoC request URL');
     let response;
-    const signal = AbortSignal.timeout(30000);
+    const timeoutSignal = AbortSignal.timeout(30000);
+    const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
     for (let hop = 0; ; hop++) {
       try {
         response = await this.fetch(url.href, {
@@ -138,7 +140,7 @@ export class AocClient {
     if (!body && !path.endsWith('/input') && !load(text)('.user').length) throw new Error('AoC did not confirm authenticated user.');
     return text;
   }
-  calendar(year) { return this.request(`/${year}`).then(html => parseCalendar(html, year)); }
+  calendar(year, { signal } = {}) { return this.request(`/${year}`, undefined, { signal }).then(html => parseCalendar(html, year)); }
   puzzle(year, day) { return this.request(`/${year}/day/${day}`).then(parsePuzzle); }
   input(year, day) { return this.request(`/${year}/day/${day}/input`); }
   finalClaimPage(year, day) {
