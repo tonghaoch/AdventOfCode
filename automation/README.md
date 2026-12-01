@@ -40,12 +40,12 @@ npm run aoc -- solve --year 2024 --pending --submit --commit
 npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
 ```
 
-- `--submit` authorizes real answer submissions. Without it, execution stops after local validation.
+- `--submit` authorizes real answer submissions and automatic final-star claiming. Without it, no final-star form is submitted.
 - `--commit` requires either `--submit` or `--rebuild`, plus a clean Git worktree. It does not commit the automation tool itself or push. Review and commit tool changes separately first.
 - Without `--commit`, generated artifacts are still copied into the solution directory once AoC confirms the day is complete, but no commit is created.
 - Defaults: three cumulative Pi attempts per part, 600 seconds per call, and 30 seconds each for tests and solution execution. Batch mode stops at the first failure.
 - Wrong answers pause execution until the stored account-wide cooldown expires. Switching days does not bypass it.
-- Final-star actions are separate from computational parts. Known finales (2015-2024 Day 25 and 2025 Day 12) generate and submit only Part 1, which can be published immediately after acceptance. Claim the final star on AoC manually, then rerun to record completion. Unknown event schedules require metadata review before relying on automated finale handling.
+- Final-star actions are separate from computational parts. Known finales (2015-2024 Day 25 and 2025 Day 12) generate only Part 1. After its solution is verified and published, the existing workflow automatically checks and submits the final-star form when `--submit` is enabled. No extra command or routine human click is needed. Unknown event schedules require metadata review.
 
 ## Rebuilding already-solved puzzles
 
@@ -156,6 +156,34 @@ Environment variables apply only to the current terminal and newly launched chil
 - `.aoc/run.lock` prevents concurrent runs. After a crash, confirm the old process has exited before removing a stale lock.
 - Git stages only `solution.js`, `solution.test.js`, and `README.md`, never `git add .`. Automatic commits disable hooks and do not push. If a commit fails after copying files, they remain for review; user changes are not automatically removed or rolled back.
 - Already-solved days with no generated artifacts are skipped rather than given fabricated solutions or empty commits.
+
+## Automatic final-star claiming
+
+Final-star claiming is built into both `solve` and `--rebuild`. Keep using the same commands:
+
+```sh
+npm run aoc -- solve --year 2024 --pending --submit --commit
+npm run aoc -- solve --year 2024 --rebuild --submit --commit
+```
+
+On the final day, after the computational solution is verified and published, the host:
+
+1. Fetches the full authenticated final-day page, including forms outside the statement articles.
+2. Skips POST if the final star is already claimed, while synchronizing cached completion in normal and existing rebuild runs.
+3. Otherwise requires Part 1 acceptance and exactly one supported final-star form with hidden `level=2`, one enabled submit button, and a POST action pointing to the exact same-origin HTTPS final-day answer endpoint.
+4. Copies the form's hidden fields and named submit-button value verbatim. It does **not** invent an answer such as `0`, call the model, or fill an editable answer field. If the page provides no `answer` field, none is sent.
+5. Saves a durable pending record, submits the form once using the existing redirect-safe client, and performs a fresh authenticated GET to verify completion.
+
+A successful button submission alone is not considered proof of completion. Confirmation is required. Hidden field values are not logged or persisted; `.aoc/ACCOUNT_HASH/YEAR/DAY/final-claim.json` stores status, timestamps, a form hash, and safe diagnostics. This ledger is shared between normal and rebuild modes and is included in doctor/audit pending counts.
+
+Without `--submit`, the existing workflow never invokes the claim action. A missing form, unmet conditions, unexpected form structure, cooldown, or ambiguous network outcome pauses completion rather than guessing or repeatedly clicking. Unknown pending claims are reconciled by reading the website first. After deliberate review, the existing `--retry-uncertain` option on a single final day authorizes one new attempt using freshly parsed form fields; it does not replay old tokens.
+
+```sh
+# Only after reviewing an uncertain final-star request
+npm run aoc -- solve --year 2024 --day 25 --submit --retry-uncertain
+```
+
+This feature was tested with mocked authenticated pages and submit responses, including both existing solve flows. No live final-star action was performed during implementation.
 
 ## Final-star recovery and year-end audit
 

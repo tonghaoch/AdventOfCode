@@ -30,7 +30,7 @@ npm run aoc -- solve --year 2024 --day 1 --rebuild --submit --commit
 npm run aoc -- solve --year 2024 --rebuild --submit --commit
 ```
 
-`--submit` permits submission only for parts that are not already accepted. `--commit` creates local English commits after verification and requires a clean worktree. No automatic push is performed. Both the original solver and rebuild mode keep durable state under ignored `.aoc/` storage; rebuild mode uses its own namespace and never provides old solutions or reference answers to the model.
+`--submit` permits submission only for parts that are not already accepted, and automatically claims an available final star after the final day's computational solution is published. Already-claimed final stars are skipped; no separate command is needed. `--commit` creates local English commits after verification and requires a clean worktree. No automatic push is performed. Both the original solver and rebuild mode keep durable state under ignored `.aoc/` storage; rebuild mode uses its own namespace and never provides old solutions or reference answers to the model.
 
 Each published day contains:
 
