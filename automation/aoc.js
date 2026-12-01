@@ -1,6 +1,6 @@
 import { load } from 'cheerio';
 import { aocNetworkError } from './network-error.js';
-import { completedEventYear } from './finale.js';
+import { completedEventYear, isFinalDay } from './finale.js';
 
 export function parseCalendar(html, year) {
   const $ = load(html);
@@ -40,6 +40,49 @@ export function parseSubmission(html) {
   if (/too recently|left to wait/.test(text)) return { status: 'cooldown', text, wait: Math.max(seconds, 60) };
   if (/already complete|right level/.test(text)) return { status: 'reconcile', text };
   return { status: 'unknown', text };
+}
+
+// Parse a dedicated final-star form, never an ordinary answer-entry form.
+// Hidden values remain in memory and are submitted verbatim, not guessed or logged.
+export function parseFinalClaimPage(html, year, day) {
+  if (!isFinalDay(year, day)) throw new Error('Final-star claiming requires a known final day.');
+  const $ = load(html);
+  if (!$('.user').length) throw new Error('Authenticated AoC page required for final-star claiming.');
+  const puzzle = parsePuzzle(html);
+  if (puzzle.eventYear !== undefined && puzzle.eventYear !== year) throw new Error('Final-star page belongs to a different year.');
+  if (puzzle.complete) return { puzzle, form: null };
+  if (!puzzle.answers[0]) return { puzzle, form: null };
+  const candidates = $('main form').toArray().filter(el => $(el).find('input[name="level"]').toArray().some(input => $(input).attr('value') === '2'));
+  if (!candidates.length) return { puzzle, form: null };
+  if (candidates.length !== 1) throw new Error('Ambiguous final-star forms; refusing to choose.');
+  const form = $(candidates[0]);
+  const pageUrl = `https://adventofcode.com/${year}/day/${day}`;
+  let action;
+  try { action = new URL(form.attr('action') || '', pageUrl); } catch { throw new Error('Invalid final-star form action.'); }
+  const expected = `${pageUrl}/answer`;
+  if (action.href !== expected || (form.attr('method') || 'get').toLowerCase() !== 'post') throw new Error('Final-star form must POST to the exact same-origin final-day answer endpoint.');
+  if (form.attr('enctype') && form.attr('enctype').toLowerCase() !== 'application/x-www-form-urlencoded') throw new Error('Unsupported final-star form encoding.');
+  if (form.attr('onsubmit') !== undefined || form.find('fieldset,select,textarea,[form]').length || $('base').length) throw new Error('Unsupported dynamic or complex final-star form.');
+  const id = form.attr('id');
+  if (id && $('[form]').toArray().some(el => $(el).attr('form') === id)) throw new Error('External form-associated controls are not supported.');
+  const fields = [], submits = [], names = new Set();
+  for (const el of form.find('input,button').toArray()) {
+    const control = $(el);
+    if (control.attr('disabled') !== undefined) continue;
+    if (['formaction', 'formmethod', 'formenctype', 'onclick'].some(key => control.attr(key) !== undefined)) throw new Error('Submit-control overrides are not supported.');
+    const type = (control.attr('type') || (el.tagName === 'button' ? 'submit' : 'text')).toLowerCase();
+    if (type !== 'hidden' && type !== 'submit') throw new Error('Final-star form contains an editable answer or unsupported control; no answer will be invented.');
+    if (el.tagName === 'button' && type !== 'submit') throw new Error('Unsupported final-star button type.');
+    if (type === 'submit') submits.push(control.attr('value') || control.text().trim());
+    const name = control.attr('name');
+    if (!name) continue;
+    if (names.has(name)) throw new Error('Duplicate form field names are not supported.');
+    names.add(name);
+    fields.push([name, control.attr('value') || '']);
+  }
+  if (submits.length !== 1 || !submits[0]?.trim()) throw new Error('Exactly one enabled final-star submit button is required.');
+  if (fields.find(([name]) => name === 'level')?.[1] !== '2') throw new Error('Invalid final-star level field.');
+  return { puzzle, form: { action: action.pathname, fields, label: submits[0].trim() } };
 }
 
 export class AocClient {
@@ -98,6 +141,10 @@ export class AocClient {
   calendar(year) { return this.request(`/${year}`).then(html => parseCalendar(html, year)); }
   puzzle(year, day) { return this.request(`/${year}/day/${day}`).then(parsePuzzle); }
   input(year, day) { return this.request(`/${year}/day/${day}/input`); }
+  finalClaimPage(year, day) {
+    if (!isFinalDay(year, day)) throw new Error('Not a known final day.');
+    return this.request(`/${year}/day/${day}`).then(html => parseFinalClaimPage(html, year, day));
+  }
   async submit(year, day, part, answer) {
     const html = await this.request(`/${year}/day/${day}/answer`, { level: String(part), answer });
     const result = parseSubmission(html);

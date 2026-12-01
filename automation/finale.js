@@ -7,7 +7,7 @@ export function completedEventYear(text) {
   return match ? Number(match[1]) : null;
 }
 export function recordFinalStar(state, completed, evidence) {
-  state.finalStar = { status: completed ? 'complete' : 'awaiting_manual_claim', evidence };
+  state.finalStar = { status: completed ? 'complete' : 'awaiting_claim', evidence };
   if (completed && state.parts[2]) {
     const legacy = state.parts[2];
     if (legacy.inflight) {

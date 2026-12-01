@@ -39,4 +39,10 @@ test('audit distinguishes published state, local commits and remote content with
   report = await auditYear({ root, cache, year: 2025 });
   assert.equal(report.days[0].committed, false);
   assert.equal(report.days[0].remoteMatches, false);
+  await jsonWrite(path.join(cache, '2025/12/final-claim.json'), { inflight: { at: 'prior claim' } });
+  report = await auditYear({ root, cache, year: 2025 });
+  assert.equal(report.days[11].pendingFinalClaim, true);
+  assert.equal(report.summary.pendingSubmissions, 1);
+  report = await auditYear({ root, cache: path.join(cache, 'rebuild-v1'), year: 2025 });
+  assert.equal(report.days[11].pendingFinalClaim, true);
 });

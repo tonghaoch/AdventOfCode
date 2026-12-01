@@ -5,7 +5,7 @@ import { isFinalDay, recordFinalStar } from './finale.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
   generateImpl = generate, verifyImpl = verify, publishImpl = publish, completionEvidence = 'authenticated_puzzle_page',
-  localValidation = () => false, cooldownCache = cache, preferExistingFinale = true }) {
+  localValidation = () => false, cooldownCache = cache, preferExistingFinale = true, finalizeEvent = null }) {
   const dir = path.join(cache, String(year), String(day));
   const work = path.join(dir, 'work');
   await mkdir(dir, { recursive: true });
@@ -128,7 +128,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   if (finale) {
     recordFinalStar(state, puzzle.complete, completionEvidence);
     await save();
-    if (!puzzle.complete) console.log(`Day ${day}: all computational parts complete. Claim the final star on AoC manually, then rerun to confirm; no model or answer POST is used for this step.`);
+    if (!puzzle.complete) console.log(`Day ${day}: all computational parts complete. ${submit && finalizeEvent ? 'The workflow will automatically check and submit the final-star form.' : 'Final-star claiming is disabled in this run; use --submit to enable it.'}`);
   }
   if (puzzle.complete || puzzle.answers.length >= computationalParts) {
     if (puzzle.answers.length < computationalParts) throw new Error('Missing accepted answers for final code verification; nothing published.');
@@ -146,5 +146,11 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       await save();
       console.log(`Day ${day}: published JavaScript solution${commit ? ' and committed locally' : ''}.`);
     } else console.log(`Day ${day}: already completed on AoC; no generated solution to publish.`);
+  }
+  // Final-star claiming is a website action, never a model-generated Part 2.
+  // Run after publication; the callback synchronizes normal and rebuild state.
+  if (finale && submit && finalizeEvent) {
+    const result = await finalizeEvent();
+    if (result?.status === 'not_ready') throw new Error('Computational solution is published, but no eligible final-star form is available. No claim POST was sent.');
   }
 }

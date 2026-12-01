@@ -47,7 +47,7 @@ test('final day generates and submits only Part 1, then publishes without guessi
   });
   assert.deepEqual([generated, submitted, published], [1, 1, 1]);
   const state = await jsonRead(path.join(f.cache, '2025/12/state.json'));
-  assert.equal(state.finalStar.status, 'awaiting_manual_claim');
+  assert.equal(state.finalStar.status, 'awaiting_claim');
   assert.equal(state.parts[2], undefined);
   assert.equal(state.published, true);
 });

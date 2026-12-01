@@ -16,6 +16,7 @@ export async function auditYear({ root, cache, year }) {
     [behind, ahead] = (await git(root, ['rev-list', '--left-right', '--count', 'origin/master...HEAD'])).trim().split(/\s+/).map(Number);
   } catch { /* A repository without a fetched origin/master is still auditable locally. */ }
   const days = [];
+  const accountCache = path.basename(cache) === 'rebuild-v1' ? path.dirname(cache) : cache;
   for (let day = 1; day <= lastDay; day++) {
     const relative = `${year}/Day${String(day).padStart(2, '0')}`;
     const paths = files.map(file => `${relative}/${file}`);
@@ -31,9 +32,11 @@ export async function auditYear({ root, cache, year }) {
     const state = await jsonRead(path.join(dir, 'state.json'), { parts: {} });
     const puzzle = await jsonRead(path.join(dir, 'puzzle.json'), { answers: [] });
     const computationalParts = day === lastDay ? 1 : 2;
+    const claim = await jsonRead(path.join(accountCache, String(year), String(day), 'final-claim.json'), null);
     days.push({ day, missing, committed: !!committed, remoteMatches: !!remoteMatches, publishedInState: !!state.published,
       cachedAcceptedParts: Math.min(puzzle.answers?.length || 0, computationalParts), computationalParts,
-      pendingSubmissions: Object.values(state.parts ?? {}).filter(p => p.inflight).length,
+      pendingSubmissions: Object.values(state.parts ?? {}).filter(p => p.inflight).length + Number(!!claim?.inflight),
+      pendingFinalClaim: !!claim?.inflight,
       ...(day === lastDay ? { finalStar: state.finalStar?.status ?? 'unknown', completionEvidence: state.finalStar?.evidence ?? null } : {}),
     });
   }

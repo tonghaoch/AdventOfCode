@@ -10,6 +10,7 @@ import { diagnoseDay } from './doctor.js';
 import { auditYear } from './audit-year.js';
 import { isFinalDay } from './finale.js';
 import { rebuildDay, rebuildCache } from './rebuild.js';
+import { claimFinalStar } from './final-claim.js';
 
 const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- solve --year 2024 --day 12
@@ -22,7 +23,7 @@ Required environment: AOC_SESSION, AOC_USER_AGENT (include contact URL/email).
 Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without extensions/tools.
 --attempts N       Maximum cumulative attempts per part (default 3)
 --timeout N        Timeout in seconds per Pi invocation (default 600)
---submit           Permit real AoC answer submissions
+--submit           Permit real AoC answer submissions and automatic final-star claiming
 --retry-uncertain  Explicitly authorize one retry of a saved uncertain candidate;
                    requires --submit and --day, rechecks online state and local code
 --commit           Commit verified solutions locally; requires --submit or --rebuild and clean Git
@@ -84,6 +85,7 @@ async function main() {
     if (values.rebuild) console.log('Rebuild mode: using an isolated resumable run; old solutions and accepted answers are not supplied to Pi.');
     for (const target of batch ? days : [day]) await runDay({
       root, cache, client, year, day: target, submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
+      finalizeEvent: () => claimFinalStar({ client, cache, year, day: target, allowSubmit: !!values.submit, retryUncertain: !!values['retry-uncertain'] }),
     });
     if (batch && days.some(target => isFinalDay(year, target))) {
       const audit = await auditYear({ root, cache: values.rebuild ? rebuildCache(cache) : cache, year });
