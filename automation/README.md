@@ -80,6 +80,12 @@ As soon as a statement is available, generation starts without waiting for perso
 
 If input acquisition fails after generation, `state.pendingArtifacts` retains the generated candidate without claiming it is correct. The run stops before submission. A subsequent run downloads the input again and validates the retained code without another model call. Invalid-code failures still use the normal bounded repair budget. Background input work settles before the solve lock is released.
 
+### SDK automatic retry timing
+
+Production Pi sessions use a fixed **2,000 ms agent-level error-retry delay**, rather than exponential 2/4/8-second waits. `SDK_RETRY_DELAY_MS` in `automation/settings.js` sets both `retry.baseDelayMs` and `retry.maxAgentDelayMs` through an in-memory SDK override. The pinned SDK caps its exponential calculation at that same value, so each scheduled retry waits two seconds.
+
+Retry enablement and the maximum retry count remain inherited from Pi settings (normally enabled, with up to three retries). This is separate from the application's `--attempts` generation budget. Provider-specific retry policies, network/request timeouts, AoC request pacing, and AoC cooldowns are unchanged; two seconds is not an upper bound on service latency or server-directed throttling. Global Pi settings and installed dependency files are not modified. Restart an already-running CLI/worker to load the new project policy.
+
 ### Timing diagnostics
 
 CLI runs print timing events and write a bounded, allowlisted event log under `.aoc/ACCOUNT_HASH/timings/`. Records include UTC timestamps and, for `--wait`, millisecond offsets relative to release:

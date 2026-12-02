@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createAgentSession, createExtensionRuntime, SessionManager, ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from './settings.js';
-import { disableCacheWarming } from './worker-settings.js';
+import { configureWorkerSettings } from './worker-settings.js';
 
 const ipc = process.argv.includes('--ipc');
 const checkOnly = process.argv.includes('--check');
@@ -35,7 +35,7 @@ modelRuntime.streamSimple = (...args) => {
   return streamSimple(...args);
 };
 async function newSession() {
-  const settingsManager = disableCacheWarming(SettingsManager.create(process.cwd()));
+  const settingsManager = configureWorkerSettings(SettingsManager.create(process.cwd()));
   const { session } = await createAgentSession({ modelRuntime, model, thinkingLevel: DEFAULT_THINKING,
     tools: [], resourceLoader, settingsManager, sessionManager: SessionManager.inMemory() });
   if (session.thinkingLevel !== DEFAULT_THINKING) { session.dispose(); throw new Error('Thinking level mismatch.'); }
