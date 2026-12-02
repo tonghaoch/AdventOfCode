@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { releaseTime, waitForPuzzleRelease, waitWithSignals, MAX_RELEASE_CHECKS, PREWARM_LEAD_MS } from '../wait.js';
+import { releaseTime, waitForPuzzleRelease, waitWithSignals, MAX_RELEASE_CHECKS, PREWARM_LEAD_MS, RELEASE_BUFFER_MS, CHECK_INTERVAL_MS } from '../wait.js';
 import { AocClient } from '../aoc.js';
 import { execute } from '../runtime.js';
+import { AOC_REQUEST_INTERVAL_MS } from '../settings.js';
 
 const release = releaseTime(2024, 1);
 const puzzle = { articles: ['Public statement'], answers: [], complete: false };
@@ -36,12 +37,12 @@ test('release schedule is December midnight EST, independent of local timezone',
   assert.equal(new Date(releaseTime(2025, 12)).toISOString(), '2025-12-12T05:00:00.000Z');
   for (const [year, day] of [[2025, 13], [2024, 26], [2024, 0], [2014, 1], [2024, 1.5], [NaN, 1]]) assert.throws(() => releaseTime(year, day));
 });
-test('Pi prepares 60 seconds early; first HTTP request is the puzzle exactly at release', async () => {
+test('Pi prepares at T-60 while the first puzzle request starts at T+1', async () => {
   const c = clock(release - 90000);
   assert.equal(await waitForPuzzleRelease(c.options), puzzle);
   assert.deepEqual(c.preparedAt, [release - PREWARM_LEAD_MS]);
-  assert.deepEqual(c.requestedAt, [release]);
-  assert.ok(c.events.some(e => e.stage === 'puzzle_received' && e.at === release));
+  assert.deepEqual(c.requestedAt, [release + RELEASE_BUFFER_MS]);
+  assert.ok(c.events.some(e => e.stage === 'puzzle_received' && e.at === release + RELEASE_BUFFER_MS));
 });
 test('already released dates initialize and fetch immediately', async () => {
   const c = clock(release + 3600000);
@@ -62,7 +63,7 @@ test('slow prewarm does not postpone the direct GET but must finish before hando
     return result;
   };
   await waitForPuzzleRelease(c.options);
-  assert.deepEqual(c.requestedAt, [release]);
+  assert.deepEqual(c.requestedAt, [release + RELEASE_BUFFER_MS]);
   assert.equal(preparationFinished, true);
 });
 test('failed prewarm stops before release without fetching or inference', async () => {
@@ -90,12 +91,69 @@ test('only release-probe 404 responses receive bounded, polite retries', async (
   const c = clock(release - 1000, [unavailable(), unavailable(), puzzle]);
   await waitForPuzzleRelease(c.options);
   assert.equal(c.calls(), 3);
-  assert.deepEqual(c.requestedAt, [release, release + 15000, release + 30000]);
+  assert.deepEqual(c.requestedAt, [release + 1000, release + 3000, release + 5000]);
+});
+test('response latency is included in the two-second start-to-start interval', async () => {
+  const c = clock(release - 90000, [unavailable(), unavailable(), puzzle]);
+  const get = c.options.client.puzzleAtRelease;
+  c.options.client.puzzleAtRelease = async year => {
+    try { return await get(year); } finally { c.advance(1400); }
+  };
+  await waitForPuzzleRelease(c.options);
+  assert.deepEqual(c.requestedAt.map(at => at - release), [1000, 3000, 5000]);
+});
+test('slow responses delay later starts without concurrent or catch-up requests', async () => {
+  const c = clock(release, [unavailable(), unavailable(), puzzle]);
+  const get = c.options.client.puzzleAtRelease;
+  let active = 0, maximum = 0;
+  c.options.client.puzzleAtRelease = async year => {
+    const first = c.calls() === 0;
+    maximum = Math.max(maximum, ++active);
+    try { return await get(year); } finally { if (first) c.advance(3500); active--; }
+  };
+  await waitForPuzzleRelease(c.options);
+  assert.equal(maximum, 1);
+  assert.deepEqual(c.requestedAt.map(at => at - release), [1000, 4500, 6500]);
+});
+test('late starts check immediately and space subsequent probes from the actual start', async () => {
+  const c = clock(release + 4500, [unavailable(), puzzle]);
+  await waitForPuzzleRelease(c.options);
+  assert.deepEqual(c.requestedAt.map(at => at - release), [4500, 6500]);
+});
+test('production client and release scheduler share the two-second default without stacking delays', async () => {
+  assert.equal(AOC_REQUEST_INTERVAL_MS, 2000);
+  assert.equal(CHECK_INTERVAL_MS, AOC_REQUEST_INTERVAL_MS);
+  assert.equal(RELEASE_BUFFER_MS, 1000);
+  const c = clock(release - 90000), sent = [];
+  c.options.client = new AocClient({ session: 'test', userAgent: 'test', now: c.now,
+    sleep: async ms => { c.advance(ms); }, fetchImpl: async () => {
+      sent.push(c.now()); c.advance(1400);
+      if (sent.length < 3) return new Response('', { status: 404 });
+      return new Response('<div class="user">Test</div><main><article class="day-desc">Public puzzle</article></main>');
+    },
+  });
+  await waitForPuzzleRelease(c.options);
+  assert.deepEqual(sent.map(at => at - release), [1000, 3000, 5000]);
+});
+test('the same global interval spaces calendar, input and answer requests', async () => {
+  let now = 0;
+  const sent = [];
+  const client = new AocClient({ session: 'test', userAgent: 'test', now: () => now,
+    sleep: async ms => { now += ms; }, fetchImpl: async (url, options) => {
+      sent.push({ at: now, method: options.method }); now += 250;
+      if (url.endsWith('/input')) return new Response('7');
+      if (options.method === 'POST') return new Response("<main><article>That's the right answer!</article></main>");
+      return new Response('<div class="user">Test</div><a href="/2024/day/1">1</a>');
+    },
+  });
+  await Promise.all([client.calendar(2024), client.input(2024, 1), client.submit(2024, 1, 1, '7')]);
+  assert.deepEqual(sent, [{ at: 0, method: 'GET' }, { at: 2000, method: 'GET' }, { at: 4000, method: 'POST' }]);
 });
 test('missing release is bounded by the request count', async () => {
   const c = clock(release, [unavailable()]);
   await assert.rejects(waitForPuzzleRelease(c.options), /does not wait indefinitely/);
   assert.equal(c.calls(), MAX_RELEASE_CHECKS);
+  assert.deepEqual(c.requestedAt.map(at => at - release), [1000, 3000, 5000, 7000, 9000]);
 });
 test('a historical missing day fails after one lookup', async () => {
   const c = clock(release + 86400000, [unavailable()]);
@@ -106,13 +164,15 @@ test('a historical missing day fails after one lookup', async () => {
 test('slow responses cannot extend the release-check grace period indefinitely', async () => {
   const c = clock(release, [unavailable()]);
   const get = c.options.client.puzzleAtRelease;
-  c.options.client.puzzleAtRelease = async year => { c.advance(50000); return get(year); };
+  c.options.client.puzzleAtRelease = async year => {
+    try { return await get(year); } finally { c.advance(50000); }
+  };
   await assert.rejects(waitForPuzzleRelease(c.options), /still unavailable/);
-  assert.equal(c.calls(), 2);
+  assert.equal(c.calls(), 3);
 });
 test('login, network, HTTP 503 and malformed puzzle errors are not release delays', async () => {
   for (const response of [new Error('Login required'), new Error('HTTP 503'), new Error('ECONNRESET'), {}]) {
-    const c = clock(release, [response]);
+    const c = clock(release + RELEASE_BUFFER_MS, [response]);
     await assert.rejects(waitForPuzzleRelease(c.options));
     assert.equal(c.calls(), 1);
     assert.deepEqual(c.sleeps, []);
@@ -130,7 +190,7 @@ test('a backward wall-clock adjustment does not cause an early request', async (
   let calls = 0;
   c.options.sleep = async ms => c.advance(ms - (calls++ === 0 ? 10000 : 0));
   await waitForPuzzleRelease(c.options);
-  assert.equal(c.requestedAt[0], release);
+  assert.equal(c.requestedAt[0], release + RELEASE_BUFFER_MS);
   assert.equal(c.preparedAt.length, 1);
 });
 test('abort during waiting starts no puzzle request', async () => {
@@ -141,7 +201,7 @@ test('abort during waiting starts no puzzle request', async () => {
   assert.equal(c.calls(), 0);
 });
 test('release probes distinguish 404 from authentication errors and support cancellation', { timeout: 3000 }, async () => {
-  for (const status of [404, 401, 403, 503]) {
+  for (const status of [404, 401, 403, 429, 503]) {
     const client = new AocClient({ session: 'test', userAgent: 'test', interval: 0, fetchImpl: async () => new Response('', { status }) });
     await assert.rejects(client.puzzleAtRelease(2024, 1), e => status === 404 ? e.code === 'PUZZLE_UNAVAILABLE' : e.code !== 'PUZZLE_UNAVAILABLE');
   }

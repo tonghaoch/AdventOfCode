@@ -29,7 +29,7 @@ Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without exten
 --attempts N       Maximum cumulative attempts per part (default 3)
 --timeout N        Timeout in seconds per Pi invocation (default 600); excludes release waiting
 --wait             Wait for one --day to unlock at 00:00 EST (05:00 UTC).
-                   Prewarm Pi 60s early without inference; fetch the puzzle directly at release.
+                   Prewarm Pi at T-60s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.
                    Requires solve + --day; cannot combine with --pending.
 --submit           Permit real AoC answer submissions and automatic final-star claiming
 --retry-uncertain  Explicitly authorize one retry of a saved uncertain candidate;
@@ -40,6 +40,7 @@ Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without exten
                    Accepted answers are checked locally, never resubmitted.
 --pending          Visit all released days; skip solved parts and recover local artifacts
 doctor performs a read-only authenticated GET and prints status without cookie/answers.
+AoC requests use a two-second default start interval; server cooldowns still apply.
 No push is performed. Unknown submission results stop for manual reconciliation.
 Generated code runs with Node permissions, NOT an OS sandbox. See automation/README.md.
 `;

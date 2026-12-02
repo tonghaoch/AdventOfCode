@@ -2,6 +2,7 @@ import { load } from 'cheerio';
 import { setTimeout as delay } from 'node:timers/promises';
 import { aocNetworkError } from './network-error.js';
 import { completedEventYear, isFinalDay } from './finale.js';
+import { AOC_REQUEST_INTERVAL_MS } from './settings.js';
 
 export function parseCalendar(html, year) {
   const $ = load(html);
@@ -87,14 +88,17 @@ export function parseFinalClaimPage(html, year, day) {
 }
 
 export class AocClient {
-  constructor({ session, userAgent, fetchImpl = fetch, interval = 3000, onRedirect = () => {}, signal }) {
+  constructor({ session, userAgent, fetchImpl = fetch, interval = AOC_REQUEST_INTERVAL_MS, onRedirect = () => {}, signal,
+    now = Date.now, sleep = (ms, abortSignal) => delay(ms, undefined, { signal: abortSignal }) }) {
     if (!session || !/^[a-zA-Z0-9]+$/.test(session)) throw new Error('Set AOC_SESSION to your session cookie value.');
     if (!userAgent || /[\r\n]/.test(userAgent)) throw new Error('Set AOC_USER_AGENT with a contact URL or email.');
     this.session = session;
     this.userAgent = userAgent;
     this.fetch = fetchImpl;
     this.interval = interval;
-    this.last = 0;
+    this.now = now;
+    this.sleep = sleep;
+    this.last = null;
     this.onRedirect = onRedirect;
     this.signal = signal;
     this.queue = Promise.resolve();
@@ -106,8 +110,9 @@ export class AocClient {
     return request;
   }
   async performRequest(path, body, { signal: externalSignal = this.signal } = {}) {
-    await delay(Math.max(0, this.last + this.interval - Date.now()), undefined, { signal: externalSignal });
-    this.last = Date.now();
+    const waitMs = this.last === null ? 0 : Math.max(0, this.last + this.interval - this.now());
+    await this.sleep(waitMs, externalSignal);
+    this.last = this.now();
     let method = body ? 'POST' : 'GET';
     let url = new URL(path, 'https://adventofcode.com');
     if (url.origin !== 'https://adventofcode.com' || url.username || url.password) throw new Error('Unsafe AoC request URL');

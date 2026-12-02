@@ -1,6 +1,8 @@
 # Release-to-Model Startup: Measurements and Optimization
 
-## Goal and observable boundary
+> Historical measurement note: the original optimization below used a direct GET at T+0 and 15-second release retries. After the 2026 Day 2 production trace, the current policy changed to a first probe at T+1 and a shared two-second request-start interval. Existing measurements below are preserved, not reinterpreted as measurements of the new cadence.
+
+## Original optimization goal and observable boundary
 
 Prepare Pi before release, start the first puzzle GET at the scheduled EST midnight, and dispatch the statement as soon as the authenticated page is received and local safety checks finish. Personal input download must not gate model dispatch.
 
@@ -61,8 +63,16 @@ Three real SDK preparations measured during implementation using the prepared ru
 
 An earlier prepared-worker smoke run, before the explicit credential-resolution step was added, measured 15,649 ms for its first ready event and 1,742/1,702 ms for the next two. That observed readiness tail supports a 60-second preparation lead; it should not be hidden by quoting only the later warm-cache samples. The already-ready column measures retrieval of an existing ready worker, **not** prompt execution, provider receipt, or first-token latency. The optimization moves initialization off the critical path; it does not claim that cold SDK import itself became faster.
 
+## Cadence update after the 2026 Day 2 trace
+
+The operator's production trace showed the worker ready 42.375 seconds before release. The first request began at T+0.008 but returned 404; the next began at T+16.438 because the old implementation waited 15 seconds after the failed response. The statement reached the host at T+17.833, and the model request boundary followed at T+17.998, a 165 ms handoff.
+
+The current policy retains T-60 prewarming but starts release probes at T+1, T+3, T+5, T+7 and T+9 under normal response times. Both the shared AoC client and release scheduler use a two-second start-to-start interval. Response time is included in that interval, not added to it. Slow responses and late starts shift later requests; there is no overlap or burst of missed requests. Five attempts remain the cap, and server cooldown/HTTP error handling is unchanged. Offline historical dataset download delays are not changed.
+
+Simulated tests cover 1.4-second responses, slower-than-interval responses, late launches, all five missing-release checks, and combined waiter/client pacing. No new live-release latency result is claimed: the original trace cannot establish whether the puzzle was already available at T+3.
+
 ## Verification and follow-up
 
-Simulated-clock tests cover exact T-60 preparation, no pre-release HTTP, a direct GET at T+0, late initialization concurrent with fetching, failed preparation, bounded 404 retries, clock changes, and cancellation. Pipeline tests hold input unresolved while generation starts, verify initial-page reuse in both modes, preserve candidates after download failure, and ensure AoC calls remain serialized. Fake-worker tests exercise reuse, task IDs, credential stripping, malformed results, crashes, timeout restart, and cancellation without provider calls.
+The original optimization's simulated-clock tests covered exact T-60 preparation, no pre-release HTTP, a direct GET at T+0, late initialization concurrent with fetching, failed preparation, bounded 404 retries, clock changes, and cancellation. The current cadence-specific coverage is described above. Pipeline tests hold input unresolved while generation starts, verify initial-page reuse in both modes, preserve candidates after download failure, and ensure AoC calls remain serialized. Fake-worker tests exercise reuse, task IDs, credential stripping, malformed results, crashes, timeout restart, and cancellation without provider calls.
 
 For the next real release, inspect `.aoc/ACCOUNT_HASH/timings/` and compare `puzzle_received` with `model_request_started`. `worker_ready` should precede release when startup finishes within its budget. Measure actual post-release offsets before making an end-to-end speed claim; tests and smoke measurements are not substitutes for a real-release trace.

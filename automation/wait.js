@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { isFinalDay } from './finale.js';
+import { AOC_REQUEST_INTERVAL_MS } from './settings.js';
 
 export const PREWARM_LEAD_MS = 60000;
-export const RELEASE_BUFFER_MS = 0;
-export const CHECK_INTERVAL_MS = 15000;
+export const RELEASE_BUFFER_MS = 1000;
+export const CHECK_INTERVAL_MS = AOC_REQUEST_INTERVAL_MS;
 export const MAX_RELEASE_CHECKS = 5;
 export const RELEASE_GRACE_MS = 120000;
 const MAX_SLEEP_MS = 60000;
@@ -23,6 +24,7 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
   sleep = (ms, abortSignal) => delay(ms, undefined, { signal: abortSignal }), log = console.log,
   prepare = async () => {}, isPrepared = () => true, onEvent = () => {} }) {
   const release = releaseTime(year, day), prewarmAt = release - PREWARM_LEAD_MS;
+  const firstProbeAt = release + RELEASE_BUFFER_MS;
   let preparation, preparationError, preparationDone = false, lastBucket;
   const mark = stage => onEvent(stage, { at: now(), year, day });
   function startPreparation() {
@@ -37,15 +39,15 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
     if (preparationDone && !isPrepared()) throw new Error('Prepared Pi worker stopped before handoff; no model task dispatched.');
   }
   signal?.throwIfAborted();
-  if (now() < release) {
-    log(`Waiting for ${year} Day ${day}: December ${day} 00:00 EST (UTC-5), ${new Date(release).toISOString()}. Pi prewarms 60 seconds before release.`);
+  if (now() < firstProbeAt) {
+    log(`Waiting for ${year} Day ${day}: December ${day} 00:00 EST (UTC-5), ${new Date(release).toISOString()}. Pi prewarms at T-60s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.`);
     log('No model inference or puzzle requests before release. Keep this process running; it cannot wake a sleeping computer.');
   }
-  while (now() < release) {
+  while (now() < firstProbeAt) {
     signal?.throwIfAborted();
     if (now() >= prewarmAt) startPreparation();
     checkPreparation();
-    const remaining = release - now();
+    const remaining = firstProbeAt - now();
     if (remaining <= 0) break;
     const bucket = remaining > 3600000 ? `hours:${Math.ceil(remaining / 3600000)}` : `minutes:${Math.ceil(remaining / 60000)}`;
     if (bucket !== lastBucket) { log(`Time until direct puzzle request: ${remainingText(remaining)}.`); lastBucket = bucket; }
@@ -59,6 +61,7 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
     signal?.throwIfAborted();
     checkPreparation();
     if (attempt > 1 && now() >= graceEnd) break;
+    const attemptStartedAt = now();
     mark('puzzle_request_started');
     let puzzle;
     try {
@@ -67,8 +70,15 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
     } catch (error) {
       if (error.code !== 'PUZZLE_UNAVAILABLE') throw error;
       if (attempt === MAX_RELEASE_CHECKS || now() >= graceEnd) break;
-      log(`Release check ${attempt}/${MAX_RELEASE_CHECKS}: puzzle GET returned 404; checking again shortly.`);
-      await sleep(Math.min(CHECK_INTERVAL_MS, Math.max(0, graceEnd - now())), signal);
+      const nextProbeAt = attemptStartedAt + CHECK_INTERVAL_MS;
+      log(`Release check ${attempt}/${MAX_RELEASE_CHECKS}: puzzle GET returned 404; retrying with at least ${CHECK_INTERVAL_MS / 1000}s between request starts.`);
+      // Count from the request start, not its response. A slow response is
+      // awaited fully; missed slots are not replayed or issued concurrently.
+      while (now() < nextProbeAt && now() < graceEnd) {
+        signal?.throwIfAborted();
+        checkPreparation();
+        await sleep(Math.min(nextProbeAt - now(), graceEnd - now()), signal);
+      }
       continue;
     }
     mark('puzzle_received');
