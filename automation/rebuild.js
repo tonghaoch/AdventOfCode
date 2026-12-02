@@ -18,9 +18,14 @@ export async function rebuildDay(options) {
     await jsonWrite(originalFile, original);
   }
   const count = isFinalDay(year, day) ? 1 : 2;
-  let actual, normal;
+  let actual, normal, prefetched = options.initialPuzzle;
   async function refresh() {
-    actual = await client.puzzle(year, day);
+    if (prefetched) { actual = prefetched; prefetched = null; }
+    else {
+      options.onEvent?.('puzzle_request_started', { year, day });
+      actual = await client.puzzle(year, day);
+      options.onEvent?.('puzzle_received', { year, day });
+    }
     if (actual.complete && actual.answers.length < count) throw new Error('Completed puzzle lacks accepted answers; cannot safely rebuild.');
     normal = await jsonRead(path.join(cache, String(year), String(day), 'state.json'), null);
     for (const [part, value] of Object.entries(normal?.parts ?? {})) {
@@ -57,10 +62,14 @@ export async function rebuildDay(options) {
     },
   };
   const verifyImpl = options.verifyImpl ?? verify;
-  await solveDay({ ...options, cache: runCache, cooldownCache: cache, client: proxy, preferExistingFinale: false,
+  const initialPuzzle = await proxy.puzzle();
+  await solveDay({ ...options, initialPuzzle, cache: runCache, cooldownCache: cache, client: proxy, preferExistingFinale: false,
     completionEvidence: 'authenticated_puzzle_page; independently rebuilt code',
+    onEvent: (stage, details) => {
+      if (!['puzzle_request_started', 'puzzle_received'].includes(stage)) options.onEvent?.(stage, details);
+    },
     localValidation: async part => {
-      if (actual.answers[part - 1] === undefined) await refresh();
+      if (actual.answers[part - 1] === undefined && options.submit) await refresh();
       return actual.answers[part - 1] !== undefined;
     },
     verifyImpl: async (work, input, part) => {
@@ -70,6 +79,6 @@ export async function rebuildDay(options) {
       if (expected === undefined && normal?.parts?.[part]?.wrong?.includes(answer)) throw new Error('Candidate was already rejected in the normal run; no POST allowed.');
       return answer;
     },
-    publishImpl: options.publishImpl ?? ((repo, y, d, work, commit) => publish(repo, y, d, work, commit, { rebuild: true, original })),
+    publishImpl: options.publishImpl ?? ((repo, y, d, work, commit, publication = {}) => publish(repo, y, d, work, commit, { ...publication, rebuild: true, original })),
   });
 }

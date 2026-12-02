@@ -109,7 +109,8 @@ export async function snapshotPublishedFiles(root, year, day) {
   }
   return snapshot;
 }
-export async function publish(root, year, day, work, commit, { rebuild = false, original = null } = {}) {
+export async function publish(root, year, day, work, commit, { rebuild = false, original = null, signal, gitImpl = git } = {}) {
+  signal?.throwIfAborted();
   const relative = `${year}/Day${String(day).padStart(2, '0')}`;
   const dest = path.join(root, relative);
   // Refuse symlinks in destination paths, and never overwrite pre-existing JS work.
@@ -127,14 +128,21 @@ export async function publish(root, year, day, work, commit, { rebuild = false, 
     if (rebuild ? current[file] !== original[file] : current[file] !== null) throw new Error(`Refusing to overwrite changed file ${path.join(dest, file)}; artifacts remain in .aoc.`);
   }
   if (commit) await ensureClean(root);
+  signal?.throwIfAborted();
   await mkdir(dest, { recursive: true });
-  for (let i = 0; i < files.length; i++) await writeFile(path.join(dest, files[i]), content[i]);
+  for (let i = 0; i < files.length; i++) {
+    signal?.throwIfAborted();
+    await writeFile(path.join(dest, files[i]), content[i]);
+  }
   if (commit) {
     const paths = files.map(f => `${relative}/${f}`);
-    const changed = (await git(root, ['status', '--porcelain', '--', ...paths])).trim();
+    const changed = (await gitImpl(root, ['status', '--porcelain', '--', ...paths])).trim();
     if (changed) {
-      await git(root, ['add', '--', ...paths]);
-      await git(root, ['-c', 'core.hooksPath=/dev/null', 'commit', '--only', '-m', `${rebuild ? 'refactor(aoc): rebuild' : 'feat(aoc): solve'} ${year} day ${String(day).padStart(2, '0')} in JavaScript`, '--', ...paths]);
+      signal?.throwIfAborted();
+      await gitImpl(root, ['add', '--', ...paths]);
+      signal?.throwIfAborted();
+      await gitImpl(root, ['-c', 'core.hooksPath=/dev/null', 'commit', '--only', '-m', `${rebuild ? 'refactor(aoc): rebuild' : 'feat(aoc): solve'} ${year} day ${String(day).padStart(2, '0')} in JavaScript`, '--', ...paths]);
     }
   }
+  signal?.throwIfAborted();
 }

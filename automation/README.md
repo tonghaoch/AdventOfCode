@@ -57,19 +57,41 @@ npm run aoc -- solve --year 2026 --day 1 --wait --submit --commit
 
 AoC releases puzzles at **00:00 EST (UTC-5)** on December's matching day: **05:00 UTC**, or **13:00 in Beijing (UTC+8)**. Scheduling uses `Date.UTC`, not the computer's local timezone or an EDT offset. See the [official unlock-time FAQ](https://adventofcode.com/about#faq_unlocktime).
 
-- If started before release, the process displays the target time and a periodic countdown. It waits until the release time plus a three-second buffer, without starting Pi or polling AoC.
-- If started at or after release, it checks immediately. A listed day continues through the normal solve, optional submission, publication, and optional commit workflow.
-- Near release, a missing calendar link permits up to five calendar checks, 15 seconds apart, within a two-minute release grace period. A historical missing day fails after one lookup. HTTP, authentication, network, and parsing exceptions are propagated immediately rather than treated as release delays.
+- At T-60 seconds, start a credential-isolated Pi process, load the SDK/model configuration, resolve or refresh provider credentials, and create an empty in-memory session. Prewarming never sends a model prompt; inference is disabled until a puzzle task is dispatched. Initialization has a separate 30-second limit and fails explicitly rather than switching models.
+- At T+0, request `https://adventofcode.com/YEAR/day/DAY` directly. There is no fixed three-second buffer and no calendar request first. The authenticated, parsed statement is passed into solving rather than downloaded again.
+- A late start initializes Pi concurrently with the direct GET. A slow prewarm does not postpone that GET, but readiness is required before dispatching the task. This cannot guarantee zero-latency provider processing at release: network transfer, safety checks, and provider queueing still take time.
+- Only HTTP 404 from the direct release probe permits retries: at most five probes, 15 seconds apart, within a two-minute release grace period. A historical missing day fails after one probe. Authentication failures, other HTTP errors, malformed puzzle pages, and transport failures stop immediately.
 - Known nonexistent dates are rejected before waiting, such as 2025 Day 13. For years without known day-count metadata, the program cannot prove the date exists in advance; it stops after bounded checks if the day never appears. Release waiting does not add final-day metadata for new events.
 - Only `solve --day N --wait` is supported. It can also use `--rebuild`, but not `--pending`, whole-year rebuild without `--day`, or `doctor`. Existing year validation still applies: 2015 through the current UTC year.
-- `--timeout` remains the per-Pi-call timeout. It does not limit or reset the release wait. The wait does not extend into repeated future daily releases.
-- Sleep is split into at most one-minute timers, avoiding Node's long-timer overflow and allowing wall-clock rechecks. Countdown messages are hourly while more than an hour remains, then approximately once per minute.
+- `--timeout` starts when a task is dispatched to ready Pi, not during prewarm or release waiting. The wait does not extend into repeated future daily releases.
+- Sleep uses at most one-minute timers before prewarm, then one-second checks to notice startup failures promptly. This avoids Node timer overflow and rechecks wall-clock changes. Countdown messages remain hourly until the final hour, then approximately once per minute.
 - The waiting phase holds no global run lock and writes no task checkpoint. It acquires the usual lock only after confirming release. If another solver is active then, it refuses to start a second solve. With `--commit`, a clean worktree is required both before waiting and immediately before solving.
-- Ctrl+C cancels waiting, including an in-flight calendar request, without starting Pi or leaving a wait-owned lock; the CLI exits with code 130. Rerun the same command to schedule again or continue after release.
+- Ctrl+C cancels waiting or solving, aborts HTTP work, and terminates prepared/active Pi. Timer and HTTP cancellation wrappers are normalized to exit code 130. Cancellation is checked after final verification and before publication and each Git mutation. A filesystem or Git operation that already started can finish; copied or staged files remain for review rather than being rolled back. Ordinary cleanup releases the solve lock. The worker also exits if its parent disconnects. Rerun after reviewing any partial files; interrupted attempts are not silently replayed.
 
 Keep the terminal and Node process running. **This does not wake a sleeping computer or restart a closed process.** After sleep, it rechecks the wall clock on resumption; it cannot guarantee execution at the original deadline. OS wake-up scheduling would require Windows Task Scheduler and suitable hardware/power settings, which this feature does not configure.
 
 The AoC cookie must remain valid when the release check occurs. Login and connectivity are checked then, not by repeated pre-release requests. Tests use simulated clocks and mocked HTTP; implementation testing does not schedule real future model calls or submissions.
+
+### Warm workers and overlapping input download
+
+Production solve/rebuild reuses one Pi process per CLI run. SDK automatic provider-cache warming is disabled through a local settings-getter override, without changing global settings. The pinned SDK reads this option directly from global settings, so a generic merged-settings override is insufficient. SDK modules and model runtime stay loaded, but every task receives a fresh in-memory session; only explicitly supplied same-day previous artifacts provide solution context. Ordinary non-waiting runs start this worker lazily when generation is needed. The standalone worker and offline benchmark entry points retain their one-shot interface.
+
+As soon as a statement is available, generation starts without waiting for personal input. Input download proceeds concurrently with model inference, while a shared AoC request queue preserves serialized requests and the existing minimum interval. The input never goes to the model. Validation and submission still require a successfully loaded input.
+
+If input acquisition fails after generation, `state.pendingArtifacts` retains the generated candidate without claiming it is correct. The run stops before submission. A subsequent run downloads the input again and validates the retained code without another model call. Invalid-code failures still use the normal bounded repair budget. Background input work settles before the solve lock is released.
+
+### Timing diagnostics
+
+CLI runs print timing events and write a bounded, allowlisted event log under `.aoc/ACCOUNT_HASH/timings/`. Records include UTC timestamps and, for `--wait`, millisecond offsets relative to release:
+
+- `prewarm_started`, `worker_start`, `worker_ready`
+- `puzzle_request_started`, `puzzle_received`, `puzzle_reused`
+- `task_dispatched`, `model_request_started`, `first_stream_event`
+- `input_request_started`, `input_received` or `input_cached`, `run_finished`
+
+`model_request_started` is the local SDK streaming-call boundary, not proof that the provider has received or begun reading the task. The first stream event is not necessarily the first visible answer token. No prompt text, puzzle/input content, cookies, or provider headers are copied into timing records. A cancelled wait can leave timing diagnostics, but not a task checkpoint or waiting-owned lock.
+
+See [startup measurements and limits](../benchmarks/startup-latency.md). Historical benchmark results are not rerun or relabeled by this change.
 
 ## Rebuilding already-solved puzzles
 

@@ -11,7 +11,10 @@ import { auditYear } from './audit-year.js';
 import { isFinalDay } from './finale.js';
 import { rebuildDay, rebuildCache } from './rebuild.js';
 import { claimFinalStar } from './final-claim.js';
-import { releaseTime, waitWithSignals } from './wait.js';
+import { releaseTime, waitForPuzzleRelease } from './wait.js';
+import { PiRunner } from './pi-runner.js';
+import { createTiming } from './timing.js';
+import { normalizeCancellation, exitCodeFor } from './cancellation.js';
 
 const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- solve --year 2024 --day 12
@@ -26,7 +29,7 @@ Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without exten
 --attempts N       Maximum cumulative attempts per part (default 3)
 --timeout N        Timeout in seconds per Pi invocation (default 600); excludes release waiting
 --wait             Wait for one --day to unlock at 00:00 EST (05:00 UTC).
-                   No Pi calls or pre-release polling; bounded checks after release.
+                   Prewarm Pi 60s early without inference; fetch the puzzle directly at release.
                    Requires solve + --day; cannot combine with --pending.
 --submit           Permit real AoC answer submissions and automatic final-star claiming
 --retry-uncertain  Explicitly authorize one retry of a saved uncertain candidate;
@@ -66,7 +69,8 @@ async function main() {
   if (values['retry-uncertain'] && (!values.submit || !values.day || values.pending)) throw new Error('--retry-uncertain requires --submit and a single --day.');
   const root = fileURLToPath(new URL('../', import.meta.url));
   const session = process.env.AOC_SESSION;
-  const client = new AocClient({ session, userAgent: process.env.AOC_USER_AGENT,
+  const cancellation = new AbortController();
+  const client = new AocClient({ session, userAgent: process.env.AOC_USER_AGENT, signal: cancellation.signal,
     onRedirect: ({ status, fromMethod, nextMethod }) => console.log(`AoC HTTP ${status}: ${fromMethod} -> same-origin HTTPS ${nextMethod} (answer POST not replayed)`),
   });
   // Do not expose the cookie to Pi, even through inherited environment variables.
@@ -78,34 +82,59 @@ async function main() {
     console.log(JSON.stringify(await diagnoseDay({ client, cache: values.rebuild ? rebuildCache(cache) : cache, year, day }), null, 2));
     return;
   }
-  let releasedDays;
-  if (values.wait) {
-    if (values.commit) await ensureClean(root); // Fail fast, and recheck after waiting below.
-    releasedDays = await waitWithSignals({ client, year, day });
-  }
-  // Waiting holds no run lock and writes no task state. Acquire the usual lock
-  // only after release confirmation; another active solver still causes refusal.
-  await mkdir(cache, { recursive: true });
-  const lockPath = path.join(root, '.aoc', 'run.lock');
-  let lock;
-  try { lock = await open(lockPath, 'wx', 0o600); }
-  catch (e) { if (e.code === 'EEXIST') throw new Error('Another run holds .aoc/run.lock. After a crash, verify no run is active before removing it.'); throw e; }
+  const timing = createTiming({ releaseAt: values.wait ? releaseTime(year, day) : null });
+  const timingFile = path.join(cache, 'timings', `${year}-${values.day ?? 'batch'}-${Date.now()}-${process.pid}.json`);
+  const runner = new PiRunner({ signal: cancellation.signal, onEvent: timing.mark });
+  const cancel = () => {
+    const error = new Error('Run cancelled; prepared Pi and pending HTTP work are being stopped.');
+    error.code = 'RUN_CANCELLED';
+    cancellation.abort(error);
+    runner.dispose();
+  };
+  process.once('SIGINT', cancel); process.once('SIGTERM', cancel);
   try {
-    await lock.writeFile(String(process.pid));
-    if (values.commit) await ensureClean(root);
-    const days = releasedDays ?? await client.calendar(year);
-    if (values.day && !days.includes(day)) throw new Error('Requested day is not released or not found.');
-    const runDay = values.rebuild ? rebuildDay : solveDay;
-    if (values.rebuild) console.log('Rebuild mode: using an isolated resumable run; old solutions and accepted answers are not supplied to Pi.');
-    for (const target of batch ? days : [day]) await runDay({
-      root, cache, client, year, day: target, submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
-      finalizeEvent: () => claimFinalStar({ client, cache, year, day: target, allowSubmit: !!values.submit, retryUncertain: !!values['retry-uncertain'] }),
-    });
-    if (batch && days.some(target => isFinalDay(year, target))) {
-      const audit = await auditYear({ root, cache: values.rebuild ? rebuildCache(cache) : cache, year });
-      console.log('Year-end audit (cached site state and last-fetched remote refs):');
-      console.log(JSON.stringify({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind }, null, 2));
+    let initialPuzzle;
+    if (values.wait) {
+      if (values.commit) await ensureClean(root);
+      initialPuzzle = await waitForPuzzleRelease({ client, year, day, signal: cancellation.signal,
+        prepare: () => runner.start(), isPrepared: () => runner.isReady(), onEvent: timing.mark });
     }
-  } finally { await lock.close(); await unlink(lockPath); }
+    await mkdir(cache, { recursive: true });
+    const lockPath = path.join(root, '.aoc', 'run.lock');
+    let lock;
+    try { lock = await open(lockPath, 'wx', 0o600); }
+    catch (e) { if (e.code === 'EEXIST') throw new Error('Another run holds .aoc/run.lock. After a crash, verify no run is active before removing it.'); throw e; }
+    try {
+      await lock.writeFile(String(process.pid));
+      cancellation.signal.throwIfAborted();
+      if (values.commit) await ensureClean(root);
+      // A validated direct puzzle GET replaces the old calendar preflight.
+      const days = initialPuzzle ? [day] : await client.calendar(year);
+      if (values.day && !days.includes(day)) throw new Error('Requested day is not released or not found.');
+      const runDay = values.rebuild ? rebuildDay : solveDay;
+      if (values.rebuild) console.log('Rebuild mode: using an isolated resumable run; old solutions and accepted answers are not supplied to Pi.');
+      for (const target of batch ? days : [day]) await runDay({
+        root, cache, client, year, day: target, initialPuzzle, signal: cancellation.signal, onEvent: timing.mark,
+        submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
+        generateImpl: (task, limit) => runner.generate(task, limit),
+        finalizeEvent: () => claimFinalStar({ client, cache, year, day: target, allowSubmit: !!values.submit, retryUncertain: !!values['retry-uncertain'] }),
+      });
+      if (batch && days.some(target => isFinalDay(year, target))) {
+        const audit = await auditYear({ root, cache: values.rebuild ? rebuildCache(cache) : cache, year });
+        console.log('Year-end audit (cached site state and last-fetched remote refs):');
+        console.log(JSON.stringify({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind }, null, 2));
+      }
+      cancellation.signal.throwIfAborted();
+      timing.mark('run_finished', { status: 'complete' });
+    } finally { await lock.close(); await unlink(lockPath); }
+  } catch (error) {
+    timing.mark('run_finished', { status: cancellation.signal.aborted ? 'cancelled' : 'failed' });
+    throw normalizeCancellation(error, cancellation.signal);
+  } finally {
+    cancellation.abort(); runner.dispose();
+    process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel);
+    try { await timing.flush(timingFile); }
+    catch { console.error('Unable to persist timing diagnostics.'); }
+  }
 }
-main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = error.code === 'WAIT_CANCELLED' ? 130 : 1; });
+main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = exitCodeFor(error); });
