@@ -183,8 +183,11 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       const input = await requireInput();
       for (let part = 1; part <= computationalParts; part++) {
         if (await verifyImpl(work, input, part) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
+        signal?.throwIfAborted();
       }
-      await publishImpl(root, year, day, work, commit);
+      signal?.throwIfAborted();
+      await publishImpl(root, year, day, work, commit, { signal });
+      signal?.throwIfAborted();
       state.published = true;
       await save();
       console.log(`Day ${day}: published JavaScript solution${commit ? ' and committed locally' : ''}.`);
@@ -192,8 +195,10 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   }
   // Final-star claiming is a website action, never a model-generated Part 2.
   // Run after publication; the callback synchronizes normal and rebuild state.
+  signal?.throwIfAborted();
   if (finale && submit && finalizeEvent) {
     const result = await finalizeEvent();
+    signal?.throwIfAborted();
     if (result?.status === 'not_ready') throw new Error('Computational solution is published, but no eligible final-star form is available. No claim POST was sent.');
   }
   } finally {

@@ -25,6 +25,17 @@ test('prewarm makes no model request, strips AoC credentials and reuses a single
   assert.equal(events.filter(e => e.stage === 'worker_start').length, 1);
   assert.equal(events.filter(e => e.stage === 'model_request_started').length, 2);
 });
+test('disposing between ready and dispatch rejects cleanly without a pending timer', async t => {
+  const events = [];
+  const r = runner(t, { onEvent: stage => events.push(stage) });
+  await r.start();
+  const pending = r.generate({ part: 1 }, 3000);
+  r.dispose();
+  await assert.rejects(pending, /disposed|unavailable/);
+  assert.equal(r.pending, null);
+  assert.equal(r.child, null);
+  assert.equal(events.includes('task_dispatched'), false);
+});
 test('task timeout kills the worker; a later explicit attempt can start a fresh process', async t => {
   const r = runner(t);
   await r.start();

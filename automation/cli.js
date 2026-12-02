@@ -14,6 +14,7 @@ import { claimFinalStar } from './final-claim.js';
 import { releaseTime, waitForPuzzleRelease } from './wait.js';
 import { PiRunner } from './pi-runner.js';
 import { createTiming } from './timing.js';
+import { normalizeCancellation, exitCodeFor } from './cancellation.js';
 
 const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- solve --year 2024 --day 12
@@ -123,11 +124,12 @@ async function main() {
         console.log('Year-end audit (cached site state and last-fetched remote refs):');
         console.log(JSON.stringify({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind }, null, 2));
       }
+      cancellation.signal.throwIfAborted();
       timing.mark('run_finished', { status: 'complete' });
     } finally { await lock.close(); await unlink(lockPath); }
   } catch (error) {
     timing.mark('run_finished', { status: cancellation.signal.aborted ? 'cancelled' : 'failed' });
-    throw error;
+    throw normalizeCancellation(error, cancellation.signal);
   } finally {
     cancellation.abort(); runner.dispose();
     process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel);
@@ -135,4 +137,4 @@ async function main() {
     catch { console.error('Unable to persist timing diagnostics.'); }
   }
 }
-main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = ['WAIT_CANCELLED', 'RUN_CANCELLED'].includes(error.code) ? 130 : 1; });
+main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = exitCodeFor(error); });
