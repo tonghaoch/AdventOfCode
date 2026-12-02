@@ -87,7 +87,7 @@ export function parseFinalClaimPage(html, year, day) {
 }
 
 export class AocClient {
-  constructor({ session, userAgent, fetchImpl = fetch, interval = 3000, onRedirect = () => {} }) {
+  constructor({ session, userAgent, fetchImpl = fetch, interval = 3000, onRedirect = () => {}, signal }) {
     if (!session || !/^[a-zA-Z0-9]+$/.test(session)) throw new Error('Set AOC_SESSION to your session cookie value.');
     if (!userAgent || /[\r\n]/.test(userAgent)) throw new Error('Set AOC_USER_AGENT with a contact URL or email.');
     this.session = session;
@@ -96,8 +96,16 @@ export class AocClient {
     this.interval = interval;
     this.last = 0;
     this.onRedirect = onRedirect;
+    this.signal = signal;
+    this.queue = Promise.resolve();
   }
-  async request(path, body, { signal: externalSignal } = {}) {
+  request(path, body, options = {}) {
+    // Input download may overlap model inference, never another AoC request.
+    const request = this.queue.then(() => this.performRequest(path, body, options));
+    this.queue = request.then(() => undefined, () => undefined);
+    return request;
+  }
+  async performRequest(path, body, { signal: externalSignal = this.signal } = {}) {
     await delay(Math.max(0, this.last + this.interval - Date.now()), undefined, { signal: externalSignal });
     this.last = Date.now();
     let method = body ? 'POST' : 'GET';
@@ -132,7 +140,12 @@ export class AocClient {
       method = 'GET'; // No POST body, content headers, or answer is replayed.
       url = target;
     }
-    if (!response.ok) throw new Error(`AoC ${method} ${path}: HTTP ${response.status}; stopped without retry.`);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      const error = new Error(`AoC ${method} ${path}: HTTP ${response.status}; stopped without retry.`);
+      error.httpStatus = response.status;
+      throw error;
+    }
     let text;
     try { text = await response.text(); }
     catch (error) { throw aocNetworkError(error, method, path, 'reading response body'); }
@@ -141,7 +154,16 @@ export class AocClient {
     return text;
   }
   calendar(year, { signal } = {}) { return this.request(`/${year}`, undefined, { signal }).then(html => parseCalendar(html, year)); }
-  puzzle(year, day) { return this.request(`/${year}/day/${day}`).then(parsePuzzle); }
+  puzzle(year, day, { signal } = {}) { return this.request(`/${year}/day/${day}`, undefined, { signal }).then(parsePuzzle); }
+  async puzzleAtRelease(year, day, { signal } = {}) {
+    try { return await this.puzzle(year, day, { signal }); }
+    catch (error) {
+      // Only this direct release probe classifies 404 as possibly not unlocked.
+      // Login failures, other HTTP errors, malformed HTML and network errors propagate.
+      if (error.httpStatus === 404) error.code = 'PUZZLE_UNAVAILABLE';
+      throw error;
+    }
+  }
   input(year, day) { return this.request(`/${year}/day/${day}/input`); }
   finalClaimPage(year, day) {
     if (!isFinalDay(year, day)) throw new Error('Not a known final day.');
