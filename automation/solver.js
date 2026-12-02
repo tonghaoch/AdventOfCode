@@ -1,18 +1,22 @@
 import path from 'node:path';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
 import { isFinalDay, recordFinalStar } from './finale.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
   generateImpl = generate, verifyImpl = verify, publishImpl = publish, completionEvidence = 'authenticated_puzzle_page',
-  localValidation = () => false, cooldownCache = cache, preferExistingFinale = true, finalizeEvent = null }) {
+  localValidation = () => false, cooldownCache = cache, preferExistingFinale = true, finalizeEvent = null,
+  initialPuzzle = null, signal, onEvent = () => {} }) {
   const dir = path.join(cache, String(year), String(day));
   const work = path.join(dir, 'work');
   await mkdir(dir, { recursive: true });
   const stateFile = path.join(dir, 'state.json');
   const state = await jsonRead(stateFile, { parts: {} });
   const save = () => jsonWrite(stateFile, state);
-  let puzzle = await client.puzzle(year, day);
+  signal?.throwIfAborted();
+  if (!initialPuzzle) onEvent('puzzle_request_started', { year, day });
+  let puzzle = initialPuzzle ?? await client.puzzle(year, day);
+  onEvent(initialPuzzle ? 'puzzle_reused' : 'puzzle_received', { year, day });
   const finale = isFinalDay(year, day);
   const computationalParts = finale ? 1 : 2;
   if (puzzle.eventYear !== undefined && puzzle.eventYear !== year) throw new Error('Completion page belongs to a different event year.');
@@ -22,14 +26,39 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     puzzle = { ...puzzle, answers: previous.answers.slice(0, 1), acceptedAnswerSource: 'previous_authenticated_snapshot' };
   }
   await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
-  let input;
-  try { input = await readFile(path.join(dir, 'input.txt'), 'utf8'); }
-  catch (e) {
-    if (e.code !== 'ENOENT') throw e;
-    input = await client.input(year, day);
-    await writeFile(path.join(dir, 'input.txt'), input, { mode: 0o600 });
+  let inputPromise;
+  function startInput() {
+    // Observe failures immediately, but do not block model inference on input I/O.
+    inputPromise ??= (async () => {
+      try {
+        const input = await readFile(path.join(dir, 'input.txt'), 'utf8');
+        onEvent('input_cached', { year, day });
+        return input;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      signal?.throwIfAborted();
+      onEvent('input_request_started', { year, day });
+      const input = await client.input(year, day);
+      onEvent('input_received', { year, day });
+      signal?.throwIfAborted();
+      await writeFile(path.join(dir, 'input.txt.tmp'), input, { mode: 0o600 });
+      await rename(path.join(dir, 'input.txt.tmp'), path.join(dir, 'input.txt'));
+      return input;
+    })().then(input => ({ input }), error => ({ error }));
+    return inputPromise;
   }
+  async function requireInput() {
+    const result = await startInput();
+    signal?.throwIfAborted();
+    if (result.error) {
+      const error = new Error(`Input unavailable; candidate retained and no answer submitted: ${result.error.message}`);
+      error.code = 'INPUT_UNAVAILABLE';
+      throw error;
+    }
+    return result.input;
+  }
+  try {
   for (let part = 1; part <= computationalParts; part++) {
+    signal?.throwIfAborted();
     const p = state.parts[part] ??= { attempts: 0, wrong: [] };
     if (puzzle.answers[part - 1] !== undefined || puzzle.complete) {
       p.correct = true;
@@ -52,16 +81,21 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       return;
     }
     let accepted = false;
-    let reusable = state.artifactPart === part && !!p.candidate && !p.wrong.includes(p.candidate);
+    let reusable = state.pendingArtifacts?.part === part || (state.artifactPart === part && !!p.candidate && !p.wrong.includes(p.candidate));
     while (p.attempts < attempts || reusable) {
+      signal?.throwIfAborted();
       const reuse = reusable;
       reusable = false;
       if (!reuse) p.attempts++;
       await save();
       console.log(`${year} day ${day} part ${part}: ${reuse ? 'revalidate saved candidate' : `Pi attempt ${p.attempts}/${attempts}`}`);
       try {
-        const artifacts = reuse ? state.artifacts : await generateImpl({ year, day, part, puzzle: puzzle.articles, previous: state.artifacts, feedback: p.feedback, wrongAnswers: p.wrong }, timeout);
+        startInput();
+        const artifacts = reuse ? (state.pendingArtifacts?.part === part ? state.pendingArtifacts.artifacts : state.artifacts) : await generateImpl({ year, day, part, puzzle: puzzle.articles, previous: state.artifacts, feedback: p.feedback, wrongAnswers: p.wrong }, timeout);
         await saveArtifacts(work, artifacts);
+        state.pendingArtifacts = { part, artifacts };
+        await save();
+        const input = await requireInput();
         const answer = await verifyImpl(work, input, part);
         // Reject regressions before sending any new answer.
         for (let earlier = 1; earlier < part; earlier++) {
@@ -73,14 +107,19 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         state.artifacts = artifacts;
         state.artifactPart = part;
         p.candidate = answer;
+        delete state.pendingArtifacts;
         await save();
       } catch (e) {
+        signal?.throwIfAborted();
+        if (e.code === 'INPUT_UNAVAILABLE') throw e;
+        delete state.pendingArtifacts;
         p.feedback = e.message;
         await save();
         console.log(`Local generation/verification failed: ${e.message.slice(0, 400)}`);
         if (retryPending) throw e; // Never regenerate or clear uncertain state during explicit retry.
         continue;
       }
+      signal?.throwIfAborted();
       const local = await localValidation(part);
       if (!submit && !local) {
         console.log(`Day ${day} part ${part}: locally verified. Candidate and artifacts saved in ${dir}. No AoC submission or Git commit.`);
@@ -90,6 +129,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       if (retryPending) {
         (p.submissionHistory ??= []).push({ ...p.inflight, diagnostic: p.lastSubmissionError, resolution: 'operator-authorized retry after fresh online check and local revalidation' });
       }
+      signal?.throwIfAborted();
       if (!local) p.inflight = { answer: p.candidate, at: new Date().toISOString() };
       await save();
       console.log(`${year} day ${day} part ${part}: ${local ? 'verifying against accepted answer locally; no POST' : 'submitting to AoC (POST; will not auto-retry)'}`);
@@ -107,7 +147,9 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         delete p.inflight;
         accepted = true;
         await save();
+        onEvent('puzzle_request_started', { year, day });
         puzzle = await client.puzzle(year, day);
+        onEvent('puzzle_received', { year, day });
         await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
         if (!puzzle.complete && puzzle.answers[part - 1] !== p.candidate) throw new Error('Accepted response not reflected on puzzle page; stopped.');
         break;
@@ -138,6 +180,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     if (finale && state.artifacts && state.artifactPart === 2 && !published) throw new Error('Legacy final-star solver artifacts require manual review. Supply reviewed Part 1-only files before publishing.');
     if (published || state.artifacts) {
       await saveArtifacts(work, published ?? state.artifacts);
+      const input = await requireInput();
       for (let part = 1; part <= computationalParts; part++) {
         if (await verifyImpl(work, input, part) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
       }
@@ -152,5 +195,9 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   if (finale && submit && finalizeEvent) {
     const result = await finalizeEvent();
     if (result?.status === 'not_ready') throw new Error('Computational solution is published, but no eligible final-star form is available. No claim POST was sent.');
+  }
+  } finally {
+    // Do not release the CLI lock while a background input write is still active.
+    if (inputPromise) await inputPromise;
   }
 }

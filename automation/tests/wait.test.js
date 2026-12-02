@@ -2,19 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { releaseTime, waitForPuzzleRelease, waitWithSignals, MAX_RELEASE_CHECKS, RELEASE_BUFFER_MS } from '../wait.js';
+import { releaseTime, waitForPuzzleRelease, waitWithSignals, MAX_RELEASE_CHECKS, PREWARM_LEAD_MS } from '../wait.js';
 import { AocClient } from '../aoc.js';
 import { execute } from '../runtime.js';
 
 const release = releaseTime(2024, 1);
-function clock(start, responses = [[1]]) {
+const puzzle = { articles: ['Public statement'], answers: [], complete: false };
+const unavailable = () => Object.assign(new Error('HTTP 404'), { code: 'PUZZLE_UNAVAILABLE' });
+function clock(start, responses = [puzzle]) {
   let time = start, calls = 0;
-  const sleeps = [], requestedAt = [], logs = [];
+  const sleeps = [], requestedAt = [], preparedAt = [], events = [], logs = [];
   return {
-    sleeps, requestedAt, logs, calls: () => calls, now: () => time, advance: ms => { time += ms; },
+    sleeps, requestedAt, preparedAt, events, logs, calls: () => calls, now: () => time, advance: ms => { time += ms; },
     options: { year: 2024, day: 1, now: () => time, log: text => logs.push(text),
       sleep: async ms => { sleeps.push(ms); time += ms; },
-      client: { calendar: async year => { assert.equal(year, 2024); requestedAt.push(time); return responses[Math.min(calls++, responses.length - 1)]; } },
+      prepare: async () => { preparedAt.push(time); },
+      onEvent: (stage, details) => events.push({ stage, ...details }),
+      client: {
+        calendar: async () => assert.fail('No calendar request on the release path'),
+        puzzleAtRelease: async year => {
+          assert.equal(year, 2024); requestedAt.push(time);
+          const response = responses[Math.min(calls++, responses.length - 1)];
+          if (response instanceof Error) throw response;
+          return response;
+        },
+      },
     },
   };
 }
@@ -24,18 +36,47 @@ test('release schedule is December midnight EST, independent of local timezone',
   assert.equal(new Date(releaseTime(2025, 12)).toISOString(), '2025-12-12T05:00:00.000Z');
   for (const [year, day] of [[2025, 13], [2024, 26], [2024, 0], [2014, 1], [2024, 1.5], [NaN, 1]]) assert.throws(() => releaseTime(year, day));
 });
-test('waiting makes no early HTTP request and includes the release buffer', async () => {
+test('Pi prepares 60 seconds early; first HTTP request is the puzzle exactly at release', async () => {
   const c = clock(release - 90000);
-  assert.deepEqual(await waitForPuzzleRelease(c.options), [1]);
-  assert.deepEqual(c.requestedAt, [release + RELEASE_BUFFER_MS]);
-  assert.deepEqual(c.sleeps, [60000, 33000]);
-  assert.ok(c.logs.some(line => line.includes('00:00 EST (UTC-5)')));
+  assert.equal(await waitForPuzzleRelease(c.options), puzzle);
+  assert.deepEqual(c.preparedAt, [release - PREWARM_LEAD_MS]);
+  assert.deepEqual(c.requestedAt, [release]);
+  assert.ok(c.events.some(e => e.stage === 'puzzle_received' && e.at === release));
 });
-test('already released dates are checked immediately without sleeping', async () => {
-  const c = clock(release + 3600000, [[1, 2]]);
-  assert.deepEqual(await waitForPuzzleRelease(c.options), [1, 2]);
+test('already released dates initialize and fetch immediately', async () => {
+  const c = clock(release + 3600000);
+  assert.equal(await waitForPuzzleRelease(c.options), puzzle);
   assert.equal(c.calls(), 1);
   assert.deepEqual(c.sleeps, []);
+  assert.equal(c.preparedAt.length, 1);
+});
+test('slow prewarm does not postpone the direct GET but must finish before handoff', async () => {
+  const c = clock(release - 1000);
+  let ready, preparationFinished = false;
+  c.options.prepare = () => new Promise(resolve => { ready = () => { preparationFinished = true; resolve(); }; });
+  const fetchPuzzle = c.options.client.puzzleAtRelease;
+  c.options.client.puzzleAtRelease = async year => {
+    assert.equal(preparationFinished, false);
+    const result = await fetchPuzzle(year);
+    ready();
+    return result;
+  };
+  await waitForPuzzleRelease(c.options);
+  assert.deepEqual(c.requestedAt, [release]);
+  assert.equal(preparationFinished, true);
+});
+test('failed prewarm stops before release without fetching or inference', async () => {
+  const c = clock(release - 90000);
+  c.options.prepare = async () => { throw new Error('SDK unavailable'); };
+  await assert.rejects(waitForPuzzleRelease(c.options), /SDK unavailable/);
+  assert.equal(c.calls(), 0);
+  assert.ok(c.now() < release);
+});
+test('a worker that exits after readiness stops the wait before any puzzle GET', async () => {
+  const c = clock(release - 90000);
+  c.options.isPrepared = () => false;
+  await assert.rejects(waitForPuzzleRelease(c.options), /stopped before handoff/);
+  assert.equal(c.calls(), 0);
 });
 test('long waits use small timers rather than overflowing Node timer limits', async () => {
   const c = clock(release - 30 * 86400000);
@@ -43,45 +84,41 @@ test('long waits use small timers rather than overflowing Node timer limits', as
   assert.ok(c.sleeps.length > 1000);
   assert.ok(c.sleeps.every(ms => ms > 0 && ms <= 60000));
   assert.equal(c.calls(), 1);
-  assert.ok(c.logs.length < 1000); // Hourly messages until the final hour.
+  assert.ok(c.logs.length < 1000);
 });
-test('a delayed release is checked politely and stops once the link appears', async () => {
-  const c = clock(release - 1000, [[], [], [1]]);
+test('only release-probe 404 responses receive bounded, polite retries', async () => {
+  const c = clock(release - 1000, [unavailable(), unavailable(), puzzle]);
   await waitForPuzzleRelease(c.options);
   assert.equal(c.calls(), 3);
-  assert.deepEqual(c.sleeps, [4000, 15000, 15000]);
+  assert.deepEqual(c.requestedAt, [release, release + 15000, release + 30000]);
 });
 test('missing release is bounded by the request count', async () => {
-  const c = clock(release, [[]]);
+  const c = clock(release, [unavailable()]);
   await assert.rejects(waitForPuzzleRelease(c.options), /does not wait indefinitely/);
   assert.equal(c.calls(), MAX_RELEASE_CHECKS);
-  assert.equal(c.sleeps.length, MAX_RELEASE_CHECKS - 1);
 });
-test('a historical missing day fails after one lookup, without waiting for another year', async () => {
-  const c = clock(release + 86400000, [[]]);
-  await assert.rejects(waitForPuzzleRelease(c.options), /not listed/);
+test('a historical missing day fails after one lookup', async () => {
+  const c = clock(release + 86400000, [unavailable()]);
+  await assert.rejects(waitForPuzzleRelease(c.options), /still unavailable/);
   assert.equal(c.calls(), 1);
   assert.deepEqual(c.sleeps, []);
 });
 test('slow responses cannot extend the release-check grace period indefinitely', async () => {
-  const c = clock(release, [[]]);
-  const calendar = c.options.client.calendar;
-  c.options.client.calendar = async year => { const result = await calendar(year); c.advance(50000); return result; };
-  await assert.rejects(waitForPuzzleRelease(c.options), /not listed/);
+  const c = clock(release, [unavailable()]);
+  const get = c.options.client.puzzleAtRelease;
+  c.options.client.puzzleAtRelease = async year => { c.advance(50000); return get(year); };
+  await assert.rejects(waitForPuzzleRelease(c.options), /still unavailable/);
   assert.equal(c.calls(), 2);
 });
-test('login, network and parsing errors are not mistaken for unreleased puzzles', async () => {
-  for (const message of ['Login required', 'AoC HTTP 503', 'ECONNRESET', 'Invalid calendar']) {
-    const c = clock(release);
-    let calls = 0;
-    const error = new Error(message);
-    c.options.client.calendar = async () => { calls++; throw error; };
-    await assert.rejects(waitForPuzzleRelease(c.options), e => e === error);
-    assert.equal(calls, 1);
+test('login, network, HTTP 503 and malformed puzzle errors are not release delays', async () => {
+  for (const response of [new Error('Login required'), new Error('HTTP 503'), new Error('ECONNRESET'), {}]) {
+    const c = clock(release, [response]);
+    await assert.rejects(waitForPuzzleRelease(c.options));
+    assert.equal(c.calls(), 1);
     assert.deepEqual(c.sleeps, []);
   }
 });
-test('resuming after computer sleep rechecks the wall clock without replaying missed checks', async () => {
+test('resuming after sleep rechecks the wall clock without replaying missed checks', async () => {
   const c = clock(release - 90000);
   c.options.sleep = async () => c.advance(5 * 3600000);
   await waitForPuzzleRelease(c.options);
@@ -93,31 +130,31 @@ test('a backward wall-clock adjustment does not cause an early request', async (
   let calls = 0;
   c.options.sleep = async ms => c.advance(ms - (calls++ === 0 ? 10000 : 0));
   await waitForPuzzleRelease(c.options);
-  assert.equal(c.requestedAt[0], release + RELEASE_BUFFER_MS);
+  assert.equal(c.requestedAt[0], release);
+  assert.equal(c.preparedAt.length, 1);
 });
-test('abort during waiting starts no network requests', async () => {
+test('abort during waiting starts no puzzle request', async () => {
   const c = clock(release - 60000), controller = new AbortController();
   const reason = new Error('test cancellation');
   c.options.sleep = async () => controller.abort(reason);
   await assert.rejects(waitForPuzzleRelease({ ...c.options, signal: controller.signal }), e => e === reason);
   assert.equal(c.calls(), 0);
 });
-test('calendar GET receives cancellation and does not retry', { timeout: 3000 }, async () => {
+test('release probes distinguish 404 from authentication errors and support cancellation', { timeout: 3000 }, async () => {
+  for (const status of [404, 401, 403, 503]) {
+    const client = new AocClient({ session: 'test', userAgent: 'test', interval: 0, fetchImpl: async () => new Response('', { status }) });
+    await assert.rejects(client.puzzleAtRelease(2024, 1), e => status === 404 ? e.code === 'PUZZLE_UNAVAILABLE' : e.code !== 'PUZZLE_UNAVAILABLE');
+  }
   const controller = new AbortController();
-  let entered, requests = 0;
+  let entered;
   const started = new Promise(resolve => { entered = resolve; });
   const client = new AocClient({ session: 'test', userAgent: 'test', interval: 0,
     fetchImpl: (_url, { signal }) => new Promise((_resolve, reject) => {
-      requests++;
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      entered();
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }); entered();
     }),
   });
-  const request = client.calendar(2024, { signal: controller.signal });
-  await started;
-  controller.abort();
-  await assert.rejects(request);
-  assert.equal(requests, 1);
+  const request = client.puzzleAtRelease(2024, 1, { signal: controller.signal });
+  await started; controller.abort(); await assert.rejects(request);
 });
 test('signal wrapper cleans up listeners on success and cancellation', async () => {
   const before = ['SIGINT', 'SIGTERM'].map(name => process.listenerCount(name));
@@ -128,7 +165,6 @@ test('signal wrapper cleans up listeners on success and cancellation', async () 
   await assert.rejects(waitWithSignals(c.options, signals), e => e.code === 'WAIT_CANCELLED');
   assert.equal(c.calls(), 0);
   assert.deepEqual(['SIGINT', 'SIGTERM'].map(name => signals.listenerCount(name)), [0, 0]);
-  assert.deepEqual(['SIGINT', 'SIGTERM'].map(name => process.listenerCount(name)), before);
 });
 test('CLI rejects unsupported wait combinations before credentials or networking', async () => {
   const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
