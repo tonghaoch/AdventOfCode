@@ -71,14 +71,19 @@ export class PiRunner {
     if (JSON.stringify(task).length > 2000000) throw new Error('Pi task exceeds the input limit.');
     await this.start();
     this.signal?.throwIfAborted();
+    if (this.closed || !this.isReady()) throw new Error('Pi runner was disposed or became unavailable before task dispatch.');
     if (this.pending) throw new Error('Pi runner accepts only one task at a time.');
     const id = String(++this.sequence);
     const context = { year: task.year, day: task.day, part: task.part, requestId: id };
+    const child = this.child;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.fail(new Error('Pi task timed out.')), timeout);
       this.pending = { id, context, resolve, reject, timer };
-      this.onEvent('task_dispatched', { at: Date.now(), ...context, workerPid: this.child.pid });
-      this.child.send({ type: 'solve', id, task }, error => { if (error && this.pending?.id === id) this.fail(new Error('Pi IPC send failed.')); });
+      try {
+        this.onEvent('task_dispatched', { at: Date.now(), ...context, workerPid: child.pid });
+        if (this.child !== child || this.pending?.id !== id) return; // A callback may cancel synchronously.
+        child.send({ type: 'solve', id, task }, error => { if (error && this.pending?.id === id) this.fail(new Error('Pi IPC send failed.')); });
+      } catch { this.fail(new Error('Pi task dispatch failed.')); }
     });
   }
   fail(error) {

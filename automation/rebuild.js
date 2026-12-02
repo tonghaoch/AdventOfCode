@@ -79,6 +79,6 @@ export async function rebuildDay(options) {
       if (expected === undefined && normal?.parts?.[part]?.wrong?.includes(answer)) throw new Error('Candidate was already rejected in the normal run; no POST allowed.');
       return answer;
     },
-    publishImpl: options.publishImpl ?? ((repo, y, d, work, commit) => publish(repo, y, d, work, commit, { rebuild: true, original })),
+    publishImpl: options.publishImpl ?? ((repo, y, d, work, commit, publication = {}) => publish(repo, y, d, work, commit, { ...publication, rebuild: true, original })),
   });
 }
