@@ -1,0 +1,9 @@
+[Puzzle link](https://adventofcode.com/2026/day/4)
+
+A period `p` is impossible exactly when two different known colors are separated by a positive multiple of `p`: those positions would use the same instruction. If no such pair exists, each instruction slot can take its unique known color, or any color if the slot has none. This criterion does not require the last cycle to be complete.
+
+To find all conflicting distances at once, encode the six colors with three bits. For each bit, build two indicator sequences: one for known colors with that bit set and one for known colors with it clear. Unknowns appear in neither. Pack the first sequence forward and the second in reverse into two integers, then multiply. In the product, a pair at positions `i` and `j` contributes to the field at signed offset `i - j` from the center. Each field counts at most `n` pairs for a barcode of length `n`, so choosing a field base greater than `n` prevents carries. A nonzero field on either side marks a conflict at that absolute distance. Checking all three bits detects every unequal pair.
+
+Try periods in ascending order and return the first whose multiples are all conflict-free. Part 1 sums this minimum over lines; part 2 removes whitespace before computing a single minimum.
+
+**Complexity:** For one barcode, the three exact multiplications use operands of `b = O(n log(n + 1))` bits. Packing and reading the fields takes `O(b)` character operations, and checking multiples takes `O(n log(n + 1))` array lookups in the worst case. The algorithm stores `O(b)` bits of packed data and `O(n)` array entries, apart from the integer multiplier's internal workspace.
