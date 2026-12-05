@@ -3,32 +3,67 @@ import { Writable } from 'node:stream';
 import { readLocalCredentials, saveCredentials, validateCredentials } from './credentials.js';
 import { promptGitIdentity, saveGitIdentity } from './git-identity.js';
 
-// Readline handles editing and terminal restoration; the secret never reaches stdout.
-export function askTerminal(prompt, { secret = false, input = process.stdin, output = process.stdout } = {}) {
+// Keep one readline interface for the whole wizard instead of toggling console
+// modes and rebuilding input listeners between questions.
+export function createTerminalPrompter({ input = process.stdin, output = process.stdout } = {}) {
   if (!input.isTTY || !output.isTTY) throw new Error('Setup requires an interactive terminal. For automation, set AOC_SESSION and AOC_USER_AGENT.');
-  return new Promise((resolve, reject) => {
-    const display = new Writable({ write(chunk, encoding, callback) {
-      if (!secret) output.write(chunk, encoding);
-      callback();
-    } });
-    const rl = createInterface({ input, output: display, terminal: true, historySize: 0 });
-    let answered = false;
-    rl.once('SIGINT', () => rl.close());
-    rl.once('close', () => {
-      if (secret || !answered) output.write('\n');
-      display.end();
-      if (!answered) reject(new Error('Setup cancelled; credentials and Git configuration were not changed.'));
-    });
-    output.write(prompt);
-    rl.question('', answer => {
-      answered = true;
-      rl.close();
-      resolve(answer);
-    });
+  let muted = true, closed = false, pending;
+  const display = new Writable({ write(chunk, encoding, callback) {
+    if (!muted) output.write(chunk, encoding);
+    callback();
+  } });
+  display.isTTY = true;
+  Object.defineProperty(display, 'columns', { get: () => output.columns });
+  const resize = () => display.emit('resize');
+  output.on('resize', resize);
+  const rl = createInterface({ input, output: display, terminal: true, historySize: 0 });
+  const cancelled = () => new Error('Setup cancelled; credentials and Git configuration were not changed.');
+  rl.on('SIGINT', () => rl.close());
+  rl.once('close', () => {
+    closed = true;
+    output.off('resize', resize);
+    if (pending) {
+      output.write('\n');
+      pending.reject(cancelled());
+      pending = undefined;
+    }
+    display.end();
   });
+  return {
+    ask(prompt, { secret = false } = {}) {
+      if (closed) return Promise.reject(cancelled());
+      if (pending) return Promise.reject(new Error('A terminal question is already active.'));
+      return new Promise((resolve, reject) => {
+        pending = { reject };
+        muted = secret;
+        if (secret) output.write(prompt);
+        // Readline must own the prompt so editing/pasting redraws the full label,
+        // rather than erasing a label written separately with output.write().
+        rl.question(prompt, answer => {
+          muted = true; // Also suppress stray pasted input between questions.
+          pending = undefined;
+          if (secret) output.write('\n');
+          resolve(answer);
+        });
+      });
+    },
+    close() { rl.close(); },
+  };
 }
 
-export async function setupCredentials({ root, ask = askTerminal, log = console.log, env = process.env }) {
+export async function askTerminal(prompt, { secret = false, ...streams } = {}) {
+  const terminal = createTerminalPrompter(streams);
+  try { return await terminal.ask(prompt, { secret }); }
+  finally { terminal.close(); }
+}
+
+export async function setupCredentials({ root, ask, log = console.log, env = process.env, input = process.stdin, output = process.stdout }) {
+  const terminal = ask ? null : createTerminalPrompter({ input, output });
+  try { return await runSetup({ root, ask: ask ?? terminal.ask, log, env }); }
+  finally { terminal?.close(); }
+}
+
+async function runSetup({ root, ask, log, env }) {
   log('AoC credentials and repository Git identity setup (local only; no network requests or model calls).');
   log('Log in at https://adventofcode.com. In browser developer tools, open Application/Storage > Cookies > https://adventofcode.com and copy the session value.');
   log('Do not share the cookie in chat or put it in shell commands. This tool does not need your GitHub password.');

@@ -25,6 +25,15 @@ npm run aoc -- doctor --year 2024 --day 1
 
 The wizard explains where to find your AoC `session` cookie (browser developer tools > Application/Storage > Cookies > https://adventofcode.com), hides cookie input, asks for a User-Agent with contact URL/email, and offers to configure this repository's Git author identity. It requires final confirmation before writing credentials or Git configuration. It does not contact AoC, submit answers, invoke Pi, or change system environment variables. `doctor` separately checks login with a read-only authenticated request.
 
+In PowerShell or another interactive terminal, answer each prompt separately:
+
+1. **AoC session cookie:** paste only the cookie value, without `session=`, then press Enter. No characters or asterisks appear while typing or pasting; this is intentional, not a hang.
+2. **User-Agent:** enter a printable ASCII tool identity with a contact URL/email, for example `github.com/YOUR_NAME/AdventOfCode (contact: YOU@example.com)`. This input is visible.
+3. **Git identity:** press Enter or answer `y` to configure the repository's author name and email, or answer `n` to skip this step.
+4. **Save confirmation:** answer `y` or `yes` to save. Enter alone declines. Pressing Ctrl+C before confirmation cancels without changing saved credentials or Git configuration.
+
+The wizard keeps one readline interface open throughout the interaction, preserves visible prompt labels during editing and pasting, and restores the terminal mode when it exits. `Setup cancelled` indicates declined confirmation or interrupted/closed input, not an invalid email; rerun the wizard to try again. Do not pipe a cookie into setup or paste multiple answers at once. For non-interactive use, supply the environment variables below instead.
+
 The Git step displays the effective `user.name` and `user.email` (including inherited global defaults), then lets you enter replacements or press Enter to keep current values. Accepting writes both fields with `git config --local` for **this repository only**; global settings and existing commits are unchanged. Answer `n` to skip the Git step. The author name is a commit display name, not necessarily your GitHub username, and the email becomes part of future commits; you can use your GitHub-provided noreply email for privacy. Git author identity does not authenticate GitHub or Pi. Explicit `GIT_AUTHOR_*` / `GIT_COMMITTER_*` environment variables can still override Git's configured identity when committing.
 
 Credentials are stored as **plaintext** in Git-ignored `.aoc/credentials.json`, not an encrypted secret vault. Files are created with POSIX mode `0600`; Windows users should restrict the directory's ACLs to their account. Do not share or back up this file to public storage. Rerun setup to rotate credentials; Enter keeps an existing saved field, and declining confirmation or cancelling leaves the file unchanged. Delete only `.aoc/credentials.json` to remove saved credentials without deleting puzzle caches. Setup requires an interactive terminal.

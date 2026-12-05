@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { credentialsPath, loadCredentials, readLocalCredentials, saveCredentials } from '../credentials.js';
-import { askTerminal, setupCredentials } from '../setup.js';
+import { askTerminal, createTerminalPrompter, setupCredentials } from '../setup.js';
 
 const credentials = { session: 'privateTestCookie123', userAgent: 'aoc-test (contact: test@example.com)' };
 async function temporaryRoot(t) {
@@ -99,10 +100,12 @@ test('invalid credentials cannot overwrite a saved file', async t => {
 function terminal() {
   const input = new PassThrough(), output = new PassThrough();
   input.isTTY = output.isTTY = true;
-  input.setRawMode = value => { input.isRaw = value; };
+  output.columns = 120;
+  const rawModes = [];
+  input.setRawMode = value => { input.isRaw = value; rawModes.push(value); };
   let text = '';
   output.on('data', chunk => { text += chunk; });
-  return { input, output, text: () => text };
+  return { input, output, rawModes, text: () => text };
 }
 
 test('secret terminal prompt never echoes the cookie and restores raw mode', async () => {
@@ -122,6 +125,77 @@ test('Ctrl-C and EOF cancel terminal prompts and restore raw mode', async () => 
     await assert.rejects(answer, /cancelled/);
     assert.equal(tty.input.isRaw, false);
   }
+});
+
+test('normal terminal prompts survive pasted input and line editing', async () => {
+  const tty = terminal();
+  const answer = askTerminal('User-Agent: ', tty);
+  tty.input.write('tonghaoch@qq.com');
+  assert.ok(stripVTControlCharacters(tty.text()).includes('User-Agent: tonghaoch@qq.com'));
+  // Editing clears the current line and redraws it, including the prompt label.
+  tty.input.write('\x7f');
+  assert.ok(tty.text().split('\x1b[0J').at(-1).startsWith('User-Agent: tonghaoch@qq.co'));
+  tty.input.write('m\r');
+  assert.equal(await answer, 'tonghaoch@qq.com');
+  assert.deepEqual(tty.rawModes, [true, false]);
+});
+
+test('successive secret and visible questions share one terminal lifecycle', async t => {
+  const tty = terminal(), prompter = createTerminalPrompter(tty);
+  t.after(() => prompter.close());
+  const cookie = prompter.ask('Cookie: ', { secret: true });
+  tty.input.write(`${credentials.session}\r\n`);
+  assert.equal(await cookie, credentials.session);
+  const agent = prompter.ask('User-Agent: ');
+  tty.input.write('test@example.com\r\n');
+  assert.equal(await agent, 'test@example.com');
+  assert.ok(stripVTControlCharacters(tty.text()).includes('User-Agent: test@example.com'));
+  assert.ok(!tty.text().includes(credentials.session));
+  assert.deepEqual(tty.rawModes, [true]);
+  prompter.close();
+  assert.deepEqual(tty.rawModes, [true, false]);
+  assert.equal(tty.output.listenerCount('resize'), 0);
+  await assert.rejects(prompter.ask('After close: '), /cancelled/);
+});
+
+async function waitForPrompt(tty, prompt) {
+  const deadline = Date.now() + 3000;
+  while (!tty.text().includes(prompt)) {
+    assert.ok(Date.now() < deadline, `Missing prompt: ${prompt}`);
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
+test('default wizard completes successive terminal prompts and restores console mode', async t => {
+  const root = await temporaryRoot(t), tty = terminal();
+  const run = setupCredentials({ root, ...tty, env: {}, log: message => tty.output.write(`${message}\n`) });
+  t.after(() => tty.input.write('\x03'));
+  for (const [prompt, answer] of [
+    ['AoC session cookie (hidden): ', credentials.session],
+    ['User-Agent including contact URL/email: ', credentials.userAgent],
+    ['Configure Git author identity for this repository? [Y/n]: ', 'n'],
+    ['Save credentials? [y/N]: ', 'y'],
+  ]) {
+    await waitForPrompt(tty, prompt);
+    tty.input.write(`${answer}\r\n`);
+  }
+  await run;
+  assert.deepEqual(await loadCredentials(root, {}), credentials);
+  assert.deepEqual(tty.rawModes, [true, false]);
+  assert.ok(!tty.text().includes(credentials.session));
+});
+
+test('cancelling the second terminal question restores console mode without saving', async t => {
+  const root = await temporaryRoot(t), tty = terminal();
+  const run = setupCredentials({ root, ...tty, log: () => {} });
+  const rejected = assert.rejects(run, /cancelled/);
+  await waitForPrompt(tty, 'AoC session cookie (hidden): ');
+  tty.input.write(`${credentials.session}\r`);
+  await waitForPrompt(tty, 'User-Agent including contact URL/email: ');
+  tty.input.write('\x03');
+  await rejected;
+  assert.deepEqual(await readLocalCredentials(root), {});
+  assert.deepEqual(tty.rawModes, [true, false]);
 });
 
 test('CLI setup works without year/day and refuses non-interactive input', () => {

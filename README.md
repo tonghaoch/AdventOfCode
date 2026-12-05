@@ -16,7 +16,9 @@ npm run aoc -- setup
 npm run aoc -- --help
 ```
 
-See [automation/README.md](automation/README.md) for AoC credentials, safety boundaries, recovery, and evaluation protocols. Never commit session cookies, statements, or personal inputs.
+Run `npm run aoc setup` in an interactive terminal, including PowerShell. The wizard asks for your AoC session cookie (hidden input), a User-Agent with contact information, and optional repository-local Git author details, then asks for confirmation before saving. Credentials stay in Git-ignored `.aoc/credentials.json` as plaintext; Git author settings apply only to this repository. Pi authentication remains separate.
+
+See [automation/README.md](automation/README.md#installation-and-credentials) for step-by-step setup, safety boundaries, recovery, and evaluation protocols. Never commit session cookies, statements, or personal inputs.
 
 ## Solve or rebuild
 
