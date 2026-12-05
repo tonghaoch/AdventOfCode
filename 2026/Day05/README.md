@@ -1,0 +1,5 @@
+For [Day 5](https://adventofcode.com/2026/day/5), use the display value as the search state. Each button depends only on that value, so pressing it from the same state always gives the same result. Compute transitions with `BigInt`; for the octal button, format the value in base eight and read the resulting digits as decimal.
+
+Search breadth-first from zero, adding each value to the sum only on its first visit. In part one, the first visit uses the fewest presses, so ignoring later visits cannot hide a shorter path. Stop after three layers. In part two, skip any result above 9999: the button would leave the current display unchanged, which is already visited. Continue until the frontier is empty. At that point every button from every reachable state has been considered.
+
+With `b` buttons, part two evaluates at most `10000b` transitions and stores at most 10,000 visited values. Part one evaluates at most `b + b² + b³` transitions and stores at most `1 + b + b² + b³` values. The cost per transition depends on the digit lengths involved.
