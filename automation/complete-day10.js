@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir, cp, rename, rm, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
+import { output } from './output.js';
 import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 import { root, dataDir, hash } from './dataset-2025.js';
@@ -69,6 +70,6 @@ async function main() {
     } finally { await rm(staging, { recursive: true, force: true }); }
   }
   await jsonWrite(path.join(root, 'benchmarks/2025-v3-data-index.json'), { ...manifest, cases: cases.map(({ expected, ...rest }) => rest) });
-  console.log('2025-v3 frozen: Day 10 Part 2 approved; 14/23 parts ready. Old dataset/results unchanged.');
+  output.success('2025-v3 frozen: Day 10 Part 2 approved; 14/23 parts ready. Old dataset/results unchanged.');
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exitCode = 1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { output.error(e.message); process.exitCode = 1; });

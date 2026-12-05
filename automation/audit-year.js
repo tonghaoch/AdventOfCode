@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
+import { output } from './output.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { files, git, jsonRead } from './runtime.js';
@@ -49,6 +50,6 @@ export async function auditYear({ root, cache, year }) {
 async function main() {
   const { values } = parseArgs({ options: { cache: { type: 'string' }, year: { type: 'string' } } });
   if (!values.cache) throw new Error('Specify --cache with the local account-cache path, not a session cookie');
-  console.log(JSON.stringify(await auditYear({ root: fileURLToPath(new URL('../', import.meta.url)), cache: path.resolve(values.cache), year: Number(values.year) }), null, 2));
+  output.json(await auditYear({ root: fileURLToPath(new URL('../', import.meta.url)), cache: path.resolve(values.cache), year: Number(values.year) }));
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exitCode = 1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { output.error(e.message); process.exitCode = 1; });

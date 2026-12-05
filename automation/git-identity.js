@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createOutput } from './output.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -32,24 +33,24 @@ export async function readGitIdentity(root, env = process.env) {
   return identity;
 }
 
-export async function promptGitIdentity({ root, ask, log, env = process.env }) {
+export async function promptGitIdentity({ root, ask, log, ui = createOutput({ log }), env = process.env }) {
   const current = await readGitIdentity(root, env);
-  log(`Current effective Git user.name: ${current.name ? JSON.stringify(current.name) : '(not set)'}`);
-  log(`Current effective Git user.email: ${current.email ? JSON.stringify(current.email) : '(not set)'}`);
-  log('Git author identity is not a login. It is included in commits; use a GitHub noreply email if you prefer privacy.');
-  log('Saving writes user.name and user.email with git config --local for this repository only, never --global.');
+  ui.detail(`Current effective Git user.name: ${current.name ? JSON.stringify(current.name) : '(not set)'}`);
+  ui.detail(`Current effective Git user.email: ${current.email ? JSON.stringify(current.email) : '(not set)'}`);
+  ui.info('Git author identity is not a login. It is included in commits; use a GitHub noreply email if you prefer privacy.');
+  ui.detail('Saving writes user.name and user.email with git config --local for this repository only, never --global.');
   let name, email;
   while (true) {
     name = (await ask(`Git author name${current.name ? ' (Enter keeps current value)' : ''}: `)).trim() || current.name;
     try { validateGitIdentity({ name, email: 'placeholder@example.com' }); break; }
-    catch (error) { log(error.message); }
+    catch (error) { ui.warn(error.message); }
   }
   while (true) {
     email = (await ask(`Git author email${current.email ? ' (Enter keeps current value)' : ''}: `)).trim() || current.email;
     try { validateGitIdentity({ name, email }); break; }
-    catch (error) { log(error.message); }
+    catch (error) { ui.warn(error.message); }
   }
-  log(`Git identity to save locally: ${JSON.stringify(name)} <${email}>`);
+  ui.detail(`Git identity to save locally: ${JSON.stringify(name)} <${email}>`);
   return { name, email };
 }
 

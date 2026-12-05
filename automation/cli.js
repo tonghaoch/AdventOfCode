@@ -17,8 +17,10 @@ import { releaseTime, waitForPuzzleRelease } from './wait.js';
 import { PiRunner } from './pi-runner.js';
 import { createTiming } from './timing.js';
 import { normalizeCancellation, exitCodeFor } from './cancellation.js';
+import { output, createOutput } from './output.js';
+import { DEFAULT_PROVIDER, DEFAULT_MODEL, DEFAULT_THINKING } from './settings.js';
 
-const help = `AoC + Pi (Node.js 24.11+)
+const help = `Commands
   npm run aoc -- setup
   npm run aoc -- solve --year 2024 --day 12
   npm run aoc -- solve --year 2024 --day 12 --submit --commit
@@ -27,10 +29,13 @@ const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- doctor --year 2025 --day 1
   npm run aoc -- solve --year 2026 --day 1 --wait --submit --commit
 
+Configuration
 Credentials: run setup, or set AOC_SESSION and AOC_USER_AGENT (contact URL/email).
 setup also offers repository-local Git user.name/user.email configuration.
 Environment variables override the Git-ignored local .aoc/credentials.json.
 Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without extensions/tools.
+
+Options
 --attempts N       Maximum cumulative attempts per part (default 3)
 --timeout N        Timeout in seconds per Pi invocation (default 600); excludes release waiting
 --wait             Wait for one --day to unlock at 00:00 EST (05:00 UTC).
@@ -44,6 +49,8 @@ Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without exten
                    Optional --day limits scope; cannot combine with --pending.
                    Accepted answers are checked locally, never resubmitted.
 --pending          Visit all released days; skip solved parts and recover local artifacts
+
+Safety and diagnostics
 doctor performs a read-only authenticated GET and prints status without cookie/answers.
 AoC requests use a two-second default start interval; server cooldowns still apply.
 No push is performed. Unknown submission results stop for manual reconciliation.
@@ -57,7 +64,21 @@ async function main() {
     'retry-uncertain': { type: 'boolean' }, rebuild: { type: 'boolean' }, wait: { type: 'boolean' },
     attempts: { type: 'string', default: '3' }, timeout: { type: 'string', default: '600' },
   } });
-  if (values.help || !positionals.length) return console.log(help);
+  if (values.help || !positionals.length) {
+    output.title('AoC + Pi / Help (Node.js 24.11+)');
+    const lines = help.split('\n');
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      if (['Commands', 'Configuration', 'Options', 'Safety and diagnostics'].includes(line)) output.section(line);
+      else if (line.startsWith('--')) {
+        const [flag, first] = line.split(/ {2,}/);
+        let description = first;
+        while (lines[index + 1]?.startsWith('                   ')) description += ` ${lines[++index].trim()}`;
+        output.field(flag, description, 20);
+      } else if (line.trim()) output.detail(line);
+    }
+    return;
+  }
   if (positionals.length !== 1 || !['setup', 'solve', 'doctor'].includes(positionals[0])) throw new Error('Expected command: setup, solve or doctor. Use --help.');
   const root = fileURLToPath(new URL('../', import.meta.url));
   if (positionals[0] === 'setup') {
@@ -81,17 +102,29 @@ async function main() {
   const { session, userAgent } = await loadCredentials(root);
   const cancellation = new AbortController();
   const client = new AocClient({ session, userAgent, signal: cancellation.signal,
-    onRedirect: ({ status, fromMethod, nextMethod }) => console.log(`AoC HTTP ${status}: ${fromMethod} -> same-origin HTTPS ${nextMethod} (answer POST not replayed)`),
+    onRedirect: ({ status, fromMethod, nextMethod }) => createOutput({ stdout: process.stderr }).info(`AoC HTTP ${status}: ${fromMethod} -> same-origin HTTPS ${nextMethod} (answer POST not replayed)`),
   });
   // Do not expose the cookie to Pi, even through inherited environment variables.
   delete process.env.AOC_SESSION;
   const account = createHash('sha256').update(session).digest('hex').slice(0, 16);
   const cache = path.join(root, '.aoc', account);
   if (doctor) {
-    console.log('Checking AoC login and completion via GET only; no model or submission.');
-    console.log(JSON.stringify(await diagnoseDay({ client, cache: values.rebuild ? rebuildCache(cache) : cache, year, day }), null, 2));
+    const diagnostics = createOutput({ stdout: process.stderr });
+    diagnostics.title(`AoC / Doctor ${year} / Day ${day}`);
+    diagnostics.run('Checking AoC login and completion via GET only; no model or submission.');
+    const report = await diagnoseDay({ client, cache: values.rebuild ? rebuildCache(cache) : cache, year, day });
+    diagnostics.success('Authenticated GET completed.');
+    if (report.nextAction.startsWith('MANUAL_REVIEW')) diagnostics.warn(report.nextAction);
+    else diagnostics.info(report.nextAction);
+    output.json(report);
     return;
   }
+  output.title(`AoC / ${values.rebuild ? 'Rebuild' : 'Solve'} ${year} / ${batch ? 'Released days' : `Day ${day}`}`);
+  output.field('Submission', values.submit ? 'Enabled (real AoC requests)' : 'Disabled');
+  output.field('Git commit', values.commit ? 'Enabled (local only; never push)' : 'Disabled');
+  output.field('Model', `${DEFAULT_PROVIDER}/${DEFAULT_MODEL} / ${DEFAULT_THINKING}`);
+  output.field('Attempts', `${attempts} per part`);
+  output.field('Timeout', `${timeout / 1000}s per Pi invocation; excludes release waiting`);
   const timing = createTiming({ releaseAt: values.wait ? releaseTime(year, day) : null });
   const timingFile = path.join(cache, 'timings', `${year}-${values.day ?? 'batch'}-${Date.now()}-${process.pid}.json`);
   const runner = new PiRunner({ signal: cancellation.signal, onEvent: timing.mark });
@@ -122,7 +155,7 @@ async function main() {
       const days = initialPuzzle ? [day] : await client.calendar(year);
       if (values.day && !days.includes(day)) throw new Error('Requested day is not released or not found.');
       const runDay = values.rebuild ? rebuildDay : solveDay;
-      if (values.rebuild) console.log('Rebuild mode: using an isolated resumable run; old solutions and accepted answers are not supplied to Pi.');
+      if (values.rebuild) output.info('Rebuild mode: using an isolated resumable run; old solutions and accepted answers are not supplied to Pi.');
       for (const target of batch ? days : [day]) await runDay({
         root, cache, client, year, day: target, initialPuzzle, signal: cancellation.signal, onEvent: timing.mark,
         submit: !!values.submit, commit: !!values.commit, attempts, timeout, retryUncertain: !!values['retry-uncertain'],
@@ -131,11 +164,12 @@ async function main() {
       });
       if (batch && days.some(target => isFinalDay(year, target))) {
         const audit = await auditYear({ root, cache: values.rebuild ? rebuildCache(cache) : cache, year });
-        console.log('Year-end audit (cached site state and last-fetched remote refs):');
-        console.log(JSON.stringify({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind }, null, 2));
+        output.section('Year-end audit (cached site state and last-fetched remote refs)');
+        output.json({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind });
       }
       cancellation.signal.throwIfAborted();
       timing.mark('run_finished', { status: 'complete' });
+      output.success('Run finished. See per-day results above for local verification versus AoC acceptance. No push was performed.');
     } finally { await lock.close(); await unlink(lockPath); }
   } catch (error) {
     timing.mark('run_finished', { status: cancellation.signal.aborted ? 'cancelled' : 'failed' });
@@ -144,7 +178,12 @@ async function main() {
     cancellation.abort(); runner.dispose();
     process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel);
     try { await timing.flush(timingFile); }
-    catch { console.error('Unable to persist timing diagnostics.'); }
+    catch { output.warn('Unable to persist timing diagnostics.'); }
   }
 }
-main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = exitCodeFor(error); });
+main().catch(error => {
+  const code = exitCodeFor(error);
+  if (code === 130) output.warn(error.message);
+  else output.error(error.message);
+  process.exitCode = code;
+});

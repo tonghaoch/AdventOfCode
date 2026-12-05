@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { output } from './output.js';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { isFinalDay, completedEventYear } from './finale.js';
@@ -26,7 +27,7 @@ export async function recoverFinal({ root, cache, year, day }) {
     completionEvidence: 'stored_submission_response', generateImpl: unavailable,
     client: { puzzle: async () => recovered, input: unavailable, submit: unavailable },
   });
-  console.log('Recovered final-star state from stored server evidence; no network, model call, submission, or Git commit.');
+  output.success('Recovered final-star state from stored server evidence; no network, model call, submission, or Git commit.');
 }
 async function main() {
   const { values } = parseArgs({ options: { cache: { type: 'string' }, year: { type: 'string' }, day: { type: 'string' } } });
@@ -38,4 +39,4 @@ async function main() {
   try { await recoverFinal({ root, cache: path.resolve(values.cache), year: Number(values.year), day: Number(values.day) }); }
   finally { await lock.close(); await unlink(lockPath); }
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exitCode = 1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { output.error(e.message); process.exitCode = 1; });

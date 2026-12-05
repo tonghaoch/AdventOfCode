@@ -2,11 +2,13 @@ import path from 'node:path';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
 import { isFinalDay, recordFinalStar } from './finale.js';
+import { output } from './output.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
   generateImpl = generate, verifyImpl = verify, publishImpl = publish, completionEvidence = 'authenticated_puzzle_page',
   localValidation = () => false, cooldownCache = cache, preferExistingFinale = true, finalizeEvent = null,
   initialPuzzle = null, signal, onEvent = () => {} }) {
+  output.section(`${year} / Day ${day}`);
   const dir = path.join(cache, String(year), String(day));
   const work = path.join(dir, 'work');
   await mkdir(dir, { recursive: true });
@@ -59,11 +61,13 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   try {
   for (let part = 1; part <= computationalParts; part++) {
     signal?.throwIfAborted();
+    output.section(`Part ${part}`);
     const p = state.parts[part] ??= { attempts: 0, wrong: [] };
     if (puzzle.answers[part - 1] !== undefined || puzzle.complete) {
       p.correct = true;
       delete p.inflight;
       await save();
+      output.info(`Day ${day} part ${part}: already complete; skipping generation and submission.`);
       continue;
     }
     // A pending POST in rebuild mode must not be bypassed by switching to normal mode.
@@ -77,7 +81,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     const cooldownUntil = Math.max(state.cooldownUntil || 0, sharedCooldown.until);
     if (cooldownUntil > Date.now()) throw new Error(`AoC cooldown until ${new Date(cooldownUntil).toISOString()}. Rerun later.`);
     if (!puzzle.articles[part - 1]) {
-      console.log(`Day ${day}: next part unavailable or final-star special case; finish/check it on AoC manually.`);
+      output.warn(`Day ${day}: next part unavailable or final-star special case; finish/check it on AoC manually.`);
       return;
     }
     let accepted = false;
@@ -88,7 +92,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       reusable = false;
       if (!reuse) p.attempts++;
       await save();
-      console.log(`${year} day ${day} part ${part}: ${reuse ? 'revalidate saved candidate' : `Pi attempt ${p.attempts}/${attempts}`}`);
+      output.run(`${year} day ${day} part ${part}: ${reuse ? 'revalidate saved candidate' : `Pi attempt ${p.attempts}/${attempts}`}`);
       try {
         startInput();
         const artifacts = reuse ? (state.pendingArtifacts?.part === part ? state.pendingArtifacts.artifacts : state.artifacts) : await generateImpl({ year, day, part, puzzle: puzzle.articles, previous: state.artifacts, feedback: p.feedback, wrongAnswers: p.wrong }, timeout);
@@ -115,14 +119,16 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         delete state.pendingArtifacts;
         p.feedback = e.message;
         await save();
-        console.log(`Local generation/verification failed: ${e.message.slice(0, 400)}`);
+        output.warn(`Local generation/verification failed: ${e.message.slice(0, 400)}`);
         if (retryPending) throw e; // Never regenerate or clear uncertain state during explicit retry.
         continue;
       }
       signal?.throwIfAborted();
       const local = await localValidation(part);
       if (!submit && !local) {
-        console.log(`Day ${day} part ${part}: locally verified. Candidate and artifacts saved in ${dir}. No AoC submission or Git commit.`);
+        output.success(`Day ${day} part ${part}: locally verified. Candidate and artifacts saved.`);
+        output.field('Cache', dir);
+        output.info('No AoC submission or Git commit. Local verification does not mean AoC has accepted the answer.');
         return;
       }
       // Durable intent before POST. A crash or ambiguous reply requires manual reconciliation.
@@ -132,7 +138,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       signal?.throwIfAborted();
       if (!local) p.inflight = { answer: p.candidate, at: new Date().toISOString() };
       await save();
-      console.log(`${year} day ${day} part ${part}: ${local ? 'verifying against accepted answer locally; no POST' : 'submitting to AoC (POST; will not auto-retry)'}`);
+      output.run(`${year} day ${day} part ${part}: ${local ? 'verifying against accepted answer locally; no POST' : 'submitting to AoC (POST; will not auto-retry)'}`);
       let result;
       try { result = await client.submit(year, day, part, p.candidate); }
       catch (error) {
@@ -152,6 +158,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         onEvent('puzzle_received', { year, day });
         await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
         if (!puzzle.complete && puzzle.answers[part - 1] !== p.candidate) throw new Error('Accepted response not reflected on puzzle page; stopped.');
+        output.success(`Day ${day} part ${part}: ${local ? 'matched the accepted answer locally; no POST' : 'AoC acceptance confirmed'}.`);
         break;
       }
       if (['wrong', 'cooldown'].includes(result.status)) {
@@ -170,7 +177,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   if (finale) {
     recordFinalStar(state, puzzle.complete, completionEvidence);
     await save();
-    if (!puzzle.complete) console.log(`Day ${day}: all computational parts complete. ${submit && finalizeEvent ? 'The workflow will automatically check and submit the final-star form.' : 'Final-star claiming is disabled in this run; use --submit to enable it.'}`);
+    if (!puzzle.complete) output.info(`Day ${day}: all computational parts complete. ${submit && finalizeEvent ? 'The workflow will automatically check and submit the final-star form.' : 'Final-star claiming is disabled in this run; use --submit to enable it.'}`);
   }
   if (puzzle.complete || puzzle.answers.length >= computationalParts) {
     if (puzzle.answers.length < computationalParts) throw new Error('Missing accepted answers for final code verification; nothing published.');
@@ -190,8 +197,8 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       signal?.throwIfAborted();
       state.published = true;
       await save();
-      console.log(`Day ${day}: published JavaScript solution${commit ? ' and committed locally' : ''}.`);
-    } else console.log(`Day ${day}: already completed on AoC; no generated solution to publish.`);
+      output.success(`Day ${day}: published JavaScript solution${commit ? ' and committed locally' : ''}.`);
+    } else output.info(`Day ${day}: already completed on AoC; no generated solution to publish.`);
   }
   // Final-star claiming is a website action, never a model-generated Part 2.
   // Run after publication; the callback synchronizes normal and rebuild state.

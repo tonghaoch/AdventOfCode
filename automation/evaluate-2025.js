@@ -1,9 +1,12 @@
 import { readFile, mkdir, open, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { createOutput, output } from './output.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { root, dataDir as defaultDataDir, protocolPath, hash } from './dataset-2025.js';
 import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from './runtime.js';
+
+const progress = createOutput({ stdout: process.stderr });
 
 export function makeTask(item, statements, arm) {
   if (item.split !== 'development') throw new Error('Holdout evaluation is disabled during development');
@@ -22,6 +25,7 @@ export function selectParts(protocol, day) {
   return parts;
 }
 async function main() {
+  progress.title('AoC / Offline evaluation / 2025');
   const { values } = parseArgs({ options: { protocol: { type: 'string' } } });
   const protocol = await jsonRead(values.protocol ? path.resolve(values.protocol) : protocolPath);
   if (protocol.datasetVersion && !/^2025-v[1-9]\d*$/.test(protocol.datasetVersion)) throw new Error('Invalid dataset version');
@@ -49,7 +53,10 @@ async function main() {
         for (const arm of protocol.arms) {
           const caseDir = path.join(dir, `${day}-${part}-${arm}`), resultFile = path.join(caseDir, 'result.json');
           const previous = await jsonRead(resultFile, null);
-          if (previous) { results.push(previous); continue; }
+          if (previous) {
+            progress.info(`Resume: day ${day} part ${part}, ${arm}, already recorded (${previous.status}).`);
+            results.push(previous); continue;
+          }
           const result = { day, part, arm, status: 'incomplete' };
           if (!item?.ready) {
             result.status = 'blocked_data'; result.reason = item?.statementReview || 'missing paired data';
@@ -63,7 +70,7 @@ async function main() {
               await jsonWrite(ledgerFile, ledger);
               await jsonWrite(resultFile, result);
               const started = Date.now();
-              console.log(`2025 day ${day} part ${part}, ${arm}`);
+              progress.run(`2025 day ${day} part ${part}, ${arm}`);
               try {
                 const statements = [];
                 for (let p = 1; p <= part; p++) {
@@ -89,9 +96,10 @@ async function main() {
                 }
               } catch (e) { result.status = 'error'; result.error = e.message; }
               result.elapsedMs = Date.now() - started;
-              console.log(`  ${result.status}, ${(result.elapsedMs / 1000).toFixed(1)}s, model turns=${result.turns ?? 'unknown'}`);
+              progress[result.status === 'correct' ? 'success' : 'warn'](`${result.status}, ${(result.elapsedMs / 1000).toFixed(1)}s, model turns=${result.turns ?? 'unknown'}`);
             }
           }
+          if (['blocked_data', 'budget_skipped'].includes(result.status)) progress.warn(`Day ${day} part ${part}, ${arm}: ${result.status}.`);
           await jsonWrite(resultFile, result);
           results.push(result);
         }
@@ -99,7 +107,8 @@ async function main() {
     }
     const summary = Object.fromEntries(protocol.arms.map(arm => [arm, summarizeArm(results.filter(r => r.arm === arm))]));
     await jsonWrite(path.join(dir, 'report.json'), { protocol, fingerprint, summary, results });
-    console.log(JSON.stringify(summary, null, 2));
+    progress.section('Evaluation summary (JSON on stdout)');
+    output.json(summary);
   } finally { await lock.close(); await unlink(path.join(dir, 'run.lock')); }
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e.message); process.exitCode = 1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { output.error(e.message); process.exitCode = 1; });

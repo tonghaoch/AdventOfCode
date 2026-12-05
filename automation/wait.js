@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { isFinalDay } from './finale.js';
 import { AOC_REQUEST_INTERVAL_MS } from './settings.js';
+import { createOutput } from './output.js';
 
 export const PREWARM_LEAD_MS = 60000;
 export const RELEASE_BUFFER_MS = 1000;
@@ -21,8 +22,10 @@ function remainingText(ms) {
 }
 
 export async function waitForPuzzleRelease({ client, year, day, signal, now = Date.now,
-  sleep = (ms, abortSignal) => delay(ms, undefined, { signal: abortSignal }), log = console.log,
+  sleep = (ms, abortSignal) => delay(ms, undefined, { signal: abortSignal }), log,
   prepare = async () => {}, isPrepared = () => true, onEvent = () => {} }) {
+  const ui = createOutput({ log });
+  ui.section('Release waiting and Pi prewarm');
   const release = releaseTime(year, day), prewarmAt = release - PREWARM_LEAD_MS;
   const firstProbeAt = release + RELEASE_BUFFER_MS;
   let preparation, preparationError, preparationDone = false, lastBucket;
@@ -40,8 +43,8 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
   }
   signal?.throwIfAborted();
   if (now() < firstProbeAt) {
-    log(`Waiting for ${year} Day ${day}: December ${day} 00:00 EST (UTC-5), ${new Date(release).toISOString()}. Pi prewarms at T-60s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.`);
-    log('No model inference or puzzle requests before release. Keep this process running; it cannot wake a sleeping computer.');
+    ui.info(`Waiting for ${year} Day ${day}: December ${day} 00:00 EST (UTC-5), ${new Date(release).toISOString()}. Pi prewarms at T-60s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.`);
+    ui.warn('No model inference or puzzle requests before release. Keep this process running; it cannot wake a sleeping computer.');
   }
   while (now() < firstProbeAt) {
     signal?.throwIfAborted();
@@ -50,7 +53,7 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
     const remaining = firstProbeAt - now();
     if (remaining <= 0) break;
     const bucket = remaining > 3600000 ? `hours:${Math.ceil(remaining / 3600000)}` : `minutes:${Math.ceil(remaining / 60000)}`;
-    if (bucket !== lastBucket) { log(`Time until direct puzzle request: ${remainingText(remaining)}.`); lastBucket = bucket; }
+    if (bucket !== lastBucket) { ui.run(`Time until direct puzzle request: ${remainingText(remaining)}.`); lastBucket = bucket; }
     // A one-second check during prewarm catches startup failures promptly.
     const untilNextStage = preparation ? remaining : prewarmAt - now();
     await sleep(Math.max(1, Math.min(preparation ? 1000 : MAX_SLEEP_MS, untilNextStage)), signal);
@@ -71,7 +74,7 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
       if (error.code !== 'PUZZLE_UNAVAILABLE') throw error;
       if (attempt === MAX_RELEASE_CHECKS || now() >= graceEnd) break;
       const nextProbeAt = attemptStartedAt + CHECK_INTERVAL_MS;
-      log(`Release check ${attempt}/${MAX_RELEASE_CHECKS}: puzzle GET returned 404; retrying with at least ${CHECK_INTERVAL_MS / 1000}s between request starts.`);
+      ui.warn(`Release check ${attempt}/${MAX_RELEASE_CHECKS}: puzzle GET returned 404; retrying with at least ${CHECK_INTERVAL_MS / 1000}s between request starts.`);
       // Count from the request start, not its response. A slow response is
       // awaited fully; missed slots are not replayed or issued concurrently.
       while (now() < nextProbeAt && now() < graceEnd) {
@@ -87,7 +90,7 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
     await preparation;
     signal?.throwIfAborted();
     checkPreparation();
-    log(`${year} Day ${day} is available; handing the fetched statement to prepared Pi.`);
+    ui.success(`${year} Day ${day} is available; handing the fetched statement to prepared Pi.`);
     return puzzle;
   }
   throw new Error(`Day ${day} is still unavailable for ${year} after its scheduled release. Stopped without model inference; check the event schedule and website. --wait does not wait indefinitely after release.`);

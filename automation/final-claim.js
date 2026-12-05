@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { output } from './output.js';
 import { createHash } from 'node:crypto';
 import { jsonRead, jsonWrite } from './runtime.js';
 import { isFinalDay, recordFinalStar } from './finale.js';
@@ -45,7 +46,7 @@ export async function claimFinalStar({ client, cache, year, day, allowSubmit = f
     record.status = 'complete';
     record.confirmedAt = new Date().toISOString();
     await save();
-    console.log(`Year ${year}: final star confirmed${submitted ? ' after form submission' : '; already claimed, no POST'}.`);
+    output.success(`Year ${year}: final star confirmed${submitted ? ' after form submission' : '; already claimed, no POST'}.`);
     return { status: 'complete', submitted };
   }
   if (page.puzzle.complete) return allowSubmit ? complete(page.puzzle, false) : { status: 'complete', submitted: false };
@@ -57,7 +58,7 @@ export async function claimFinalStar({ client, cache, year, day, allowSubmit = f
   }
   if ((record.inflight || legacyPending.length) && !retryUncertain) throw new Error('Final-star submission outcome is uncertain. Online completion is not confirmed; no automatic retry. Review it before explicitly using --retry-uncertain for this day.');
   if (!page.form) {
-    console.log(`Year ${year}: no eligible final-star form is available; nothing submitted. Check remaining stars or the website manually.`);
+    output.warn(`Year ${year}: no eligible final-star form is available; nothing submitted. Check remaining stars or the website manually.`);
     return { status: 'not_ready', submitted: false };
   }
   const cooldown = await jsonRead(path.join(cache, 'cooldown.json'), { until: 0 });
@@ -68,7 +69,7 @@ export async function claimFinalStar({ client, cache, year, day, allowSubmit = f
   record.status = 'pending';
   record.inflight = { at: new Date().toISOString(), formHash, action: page.form.action };
   await save(); // Durable intent before POST; never save raw hidden values.
-  console.log(`Year ${year}: submitting the website's final-star form once; no model or guessed answer.`);
+  output.run(`Year ${year}: submitting the website's final-star form once; no model or guessed answer.`);
   try {
     const html = await client.request(page.form.action, page.form.fields);
     const verdict = parseSubmission(html);

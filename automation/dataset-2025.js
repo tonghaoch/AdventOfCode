@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { output } from './output.js';
 import { fileURLToPath } from 'node:url';
 import { jsonRead, jsonWrite } from './runtime.js';
 import { load } from 'cheerio';
@@ -90,7 +91,7 @@ export async function prepareDataset() {
   if (existing && JSON.stringify(existing) !== JSON.stringify(manifest)) throw new Error('Dataset changed: use a new version, never silently replace frozen data.');
   await jsonWrite(path.join(dataDir, 'manifest.json'), manifest);
   await jsonWrite(path.join(root, 'benchmarks/2025-data-index.json'), { ...manifest, cases: cases.map(({ expected, ...rest }) => rest) });
-  console.log(`Dataset: ${cases.length}/23 paired parts, ready=${cases.filter(c => c.ready).length}, development=${cases.filter(c => c.split === 'development').length}, holdout=${cases.filter(c => c.split === 'holdout').length}, missing days=${problems.length}`);
+  output.info(`Dataset: ${cases.length}/23 paired parts, ready=${cases.filter(c => c.ready).length}, development=${cases.filter(c => c.split === 'development').length}, holdout=${cases.filter(c => c.split === 'holdout').length}, missing days=${problems.length}`);
   if (problems.length) throw new Error('Incomplete dataset: inspect local manifest. No inference started.');
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) prepareDataset().catch(e => { console.error(e.message); process.exitCode = 1; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) prepareDataset().catch(e => { output.error(e.message); process.exitCode = 1; });

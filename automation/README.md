@@ -47,6 +47,37 @@ Alternatively, supply credentials through environment variables, preferably from
 
 `solve` and `doctor` automatically read the saved configuration from this repository's `.aoc/credentials.json`; an explicitly set environment variable overrides its corresponding saved field. Unset stale environment variables to use newly saved values. The tool does **not** load `.env` automatically. Saved credentials are not passed to Pi, and `AOC_*` variables are removed from the Pi subprocess environment. Changing the cookie selects a new cache namespace to prevent mixing inputs and answers between accounts. Pi provider authentication remains separate and unchanged.
 
+## Console output
+
+All human-facing automation output shares `automation/output.js`: setup and Git prompts, help, solve/rebuild, release waiting, timing, final-star claims, recovery, dataset preparation, evaluation progress, SDK readiness, and CLI errors. No extra dependency is required.
+
+- **Structure:** command titles, stage headings, aligned fields, and indented continuation lines. Interactive output wraps prose to the terminal width (up to 100 columns); long paths and commands are not truncated.
+- **Status:** cyan `[INFO]` / `[RUN]`, green `[OK]`, yellow `[WARN]`, and red `[ERROR]`. Only labels and headings use accent colors; ordinary text keeps the terminal's default foreground. `[TIMING]` details are dimmed but remain present.
+- **Meaning:** status labels always remain visible without color. Receiving a cookie does not verify login, and local solution verification does not imply AoC acceptance. Submissions, accepted-answer comparisons, and local Git commits are identified separately.
+- **Interaction:** no spinners, screen clearing, or cursor-moving log updates. Setup retains its single readline interface; only its prompt styling changes. Cookie input remains hidden, including during editing and pasting.
+- **Color control:** each stream is checked separately. Redirected streams, `NO_COLOR` (even an empty value), and `TERM=dumb` disable color. `FORCE_COLOR` does not override these safeguards.
+- **Streams:** warnings and errors go to stderr, except setup keeps its interactive messages on the prompt stream. Doctor and standalone benchmark/evaluation progress also go to stderr so their stdout remains a plain JSON report. Standalone `audit-year.js` emits plain JSON; the solve batch audit includes an unchanged JSON block among its human-readable logs. Worker JSON/IPC, persisted timing data, and evaluation records are not decorated.
+
+Preview all presentation states without reading credentials, contacting AoC, invoking a model, or changing settings:
+
+```sh
+node automation/preview-output.js
+```
+
+PowerShell examples (JSON export uses the direct Node command to avoid npm's script banner):
+
+```powershell
+# Temporarily disable color in this terminal.
+$env:NO_COLOR = '1'
+npm run aoc -- --help
+Remove-Item Env:NO_COLOR
+
+# JSON report on stdout; progress/errors remain visible on stderr.
+node automation/cli.js doctor --year 2024 --day 1 > doctor.json
+```
+
+Treat exported reports as local data; do not commit them. Formatting changes do not rewrite frozen evaluation results or weaken fingerprint checks. Because the evaluation driver is fingerprinted, an older ledger may require a new experiment protocol ID after a code update; never alter the historical ledger to bypass that check.
+
 ## Usage
 
 ```sh

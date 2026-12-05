@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { readLocalCredentials, saveCredentials, validateCredentials } from './credentials.js';
 import { promptGitIdentity, saveGitIdentity } from './git-identity.js';
+import { createOutput } from './output.js';
 
 // Keep one readline interface for the whole wizard instead of toggling console
 // modes and rebuilding input listeners between questions.
@@ -57,52 +58,68 @@ export async function askTerminal(prompt, { secret = false, ...streams } = {}) {
   finally { terminal.close(); }
 }
 
-export async function setupCredentials({ root, ask, log = console.log, env = process.env, input = process.stdin, output = process.stdout }) {
+export async function setupCredentials({ root, ask, log, env = process.env, input = process.stdin, output = process.stdout }) {
   const terminal = ask ? null : createTerminalPrompter({ input, output });
-  try { return await runSetup({ root, ask: ask ?? terminal.ask, log, env }); }
+  const ui = createOutput({ stdout: output, stderr: output, log, env });
+  const question = ask ?? terminal.ask;
+  try { return await runSetup({ root, ask: (text, options) => question(ui.prompt(text), options), ui, env }); }
   finally { terminal?.close(); }
 }
 
-async function runSetup({ root, ask, log, env }) {
-  log('AoC credentials and repository Git identity setup (local only; no network requests or model calls).');
-  log('Log in at https://adventofcode.com. In browser developer tools, open Application/Storage > Cookies > https://adventofcode.com and copy the session value.');
-  log('Do not share the cookie in chat or put it in shell commands. This tool does not need your GitHub password.');
-  log('Credentials are saved as PLAINTEXT in Git-ignored .aoc/credentials.json. POSIX mode is 0600; on Windows, protect this directory with your account ACLs.');
+async function runSetup({ root, ask, ui, env }) {
+  ui.title('AoC / Setup');
+  ui.info('AoC credentials and repository Git identity setup (local only; no network requests or model calls).');
+  ui.section('1/4  AoC session');
+  ui.detail('Log in at https://adventofcode.com.');
+  ui.detail('Browser developer tools > Application/Storage > Cookies > https://adventofcode.com > session');
+  ui.detail('Copy only the cookie value. Input is hidden; press Enter after pasting.');
+  ui.detail('Do not share the cookie in chat, source files, or shell commands. This tool does not need your GitHub password.');
+  ui.warn('Credentials are saved as PLAINTEXT in Git-ignored .aoc/credentials.json.');
+  ui.detail('POSIX mode is 0600; on Windows, protect this directory with your account ACLs.');
   const existing = await readLocalCredentials(root);
   let session;
   while (true) {
     session = (await ask(`AoC session cookie (hidden${existing.session ? '; Enter keeps saved value' : ''}): `, { secret: true })).trim() || existing.session;
     if (session && /^[a-zA-Z0-9]+$/.test(session)) break;
-    log('Enter only the session cookie value (letters and digits), without session=.');
+    ui.warn('Enter only the session cookie value (letters and digits), without session=.');
   }
-  log('User-Agent example: github.com/YOUR_NAME/AdventOfCode (contact: YOU@example.com)');
+  ui.success('Cookie received; login has not been checked.');
+  ui.section('2/4  Tool identity');
+  ui.detail('User-Agent example: github.com/YOUR_NAME/AdventOfCode (contact: YOU@example.com)');
   let userAgent;
   while (true) {
     userAgent = (await ask(`User-Agent including contact URL/email${existing.userAgent ? ' (Enter keeps saved value)' : ''}: `)).trim() || existing.userAgent;
     try { validateCredentials({ session, userAgent }); break; }
-    catch (error) { log(error.message); }
+    catch (error) { ui.warn(error.message); }
   }
+  ui.section('3/4  Git author');
   let configureGit;
   while (true) {
     configureGit = (await ask('Configure Git author identity for this repository? [Y/n]: ')).trim().toLowerCase();
     if (['', 'y', 'yes', 'n', 'no'].includes(configureGit)) break;
-    log('Please answer yes or no.');
+    ui.warn('Please answer yes or no.');
   }
-  const identity = ['n', 'no'].includes(configureGit) ? null : await promptGitIdentity({ root, ask, log });
+  const identity = ['n', 'no'].includes(configureGit) ? null : await promptGitIdentity({ root, ask, ui });
+  ui.section('4/4  Review and save');
+  ui.field('Credentials', '.aoc/credentials.json');
+  ui.field('Git author', identity ? `${identity.name} <${identity.email}>` : 'Unchanged (Git setup skipped)');
+  ui.field('Git scope', 'This repository only');
+  ui.note('The cookie is never displayed in this summary.');
   const confirmed = (await ask(`Save credentials${identity ? ' and repository-local Git identity' : ''}? [y/N]: `)).trim().toLowerCase();
   if (!['y', 'yes'].includes(confirmed)) {
-    log('Setup cancelled; credentials and Git configuration were not changed.');
+    ui.info('Setup cancelled; credentials and Git configuration were not changed.');
     return;
   }
   await saveCredentials(root, { session, userAgent });
-  log('Saved .aoc/credentials.json. Future solve/doctor runs load it automatically.');
+  ui.success('Saved .aoc/credentials.json. Future solve/doctor runs load it automatically.');
   if (identity) {
     await saveGitIdentity(root, identity);
-    log('Saved repository-local Git user.name and user.email. Global Git configuration is unchanged.');
+    ui.success('Saved repository-local Git user.name and user.email. Global Git configuration is unchanged.');
   }
   if (env.AOC_SESSION !== undefined || env.AOC_USER_AGENT !== undefined) {
-    log('Note: existing AOC_SESSION/AOC_USER_AGENT environment variables take precedence over saved values.');
+    ui.warn('Note: existing AOC_SESSION/AOC_USER_AGENT environment variables take precedence over saved values.');
   }
-  log('Check login with: npm run aoc -- doctor --year 2024 --day 1');
-  log('Pi provider authentication is separate and unchanged.');
+  ui.section('Next');
+  ui.detail('Check login with: npm run aoc -- doctor --year 2024 --day 1');
+  ui.info('Pi provider authentication is separate and unchanged.');
 }

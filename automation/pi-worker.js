@@ -1,5 +1,6 @@
 // An isolated worker: no AoC cookie, filesystem/shell tools, or shared task context.
 import { readFileSync } from 'node:fs';
+import { output } from './output.js';
 import { createAgentSession, createExtensionRuntime, SessionManager, ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from './settings.js';
 import { configureWorkerSettings } from './worker-settings.js';
@@ -81,7 +82,7 @@ async function solve(task, id) {
 }
 preparedSession = await newSession(); // Prewarming stops here: no prompt/inference.
 if (checkOnly) {
-  console.log(`Pi SDK ready: ${model.provider}/${model.id}; thinking=${preparedSession.thinkingLevel}`);
+  output.success(`Pi SDK ready: ${model.provider}/${model.id}; thinking=${preparedSession.thinkingLevel}`);
   preparedSession.dispose();
 } else if (ipc) {
   let busy = false;

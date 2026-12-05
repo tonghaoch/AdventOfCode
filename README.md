@@ -20,6 +20,14 @@ Run `npm run aoc setup` in an interactive terminal, including PowerShell. The wi
 
 See [automation/README.md](automation/README.md#installation-and-credentials) for step-by-step setup, safety boundaries, recovery, and evaluation protocols. Never commit session cookies, statements, or personal inputs.
 
+To preview the terminal layout and status colors without reading credentials or running a puzzle:
+
+```sh
+node automation/preview-output.js
+```
+
+Output uses grouped sections and explicit `[INFO]`, `[RUN]`, `[OK]`, `[WARN]`, `[ERROR]`, and `[TIMING]` labels. Color is automatic in interactive terminals and disabled for redirected output, `NO_COLOR`, or `TERM=dumb`. See the [console output guide](automation/README.md#console-output) for JSON reports and PowerShell examples.
+
 ## Solve or rebuild
 
 ```sh
