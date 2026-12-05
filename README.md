@@ -12,6 +12,7 @@ Requires Node.js 24.11+ and locally configured Pi credentials for GitHub Copilot
 ```sh
 npm ci --ignore-scripts
 npm test
+npm run aoc -- setup
 npm run aoc -- --help
 ```
 

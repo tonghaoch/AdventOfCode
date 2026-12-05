@@ -15,14 +15,28 @@ npm run aoc -- --help
 
 Authenticate GitHub Copilot in Pi and confirm access to `gpt-6.2-astra`. The SDK explicitly selects the project model and `high`; production solving does not load user/project extensions, skills, or shell tools.
 
-Log in to AoC in your browser and supply only the **value** of its `session` cookie through your local environment. The tool does not need your GitHub password. Do not paste credentials into chat, source files, or shell history; prefer a local secret manager.
+Run the interactive credential wizard in your terminal:
+
+```sh
+npm run aoc -- setup
+# npm run aoc setup also works; use -- before command options.
+npm run aoc -- doctor --year 2024 --day 1
+```
+
+The wizard explains where to find your AoC `session` cookie (browser developer tools > Application/Storage > Cookies > https://adventofcode.com), hides cookie input, asks for a User-Agent with contact URL/email, and offers to configure this repository's Git author identity. It requires final confirmation before writing credentials or Git configuration. It does not contact AoC, submit answers, invoke Pi, or change system environment variables. `doctor` separately checks login with a read-only authenticated request.
+
+The Git step displays the effective `user.name` and `user.email` (including inherited global defaults), then lets you enter replacements or press Enter to keep current values. Accepting writes both fields with `git config --local` for **this repository only**; global settings and existing commits are unchanged. Answer `n` to skip the Git step. The author name is a commit display name, not necessarily your GitHub username, and the email becomes part of future commits; you can use your GitHub-provided noreply email for privacy. Git author identity does not authenticate GitHub or Pi. Explicit `GIT_AUTHOR_*` / `GIT_COMMITTER_*` environment variables can still override Git's configured identity when committing.
+
+Credentials are stored as **plaintext** in Git-ignored `.aoc/credentials.json`, not an encrypted secret vault. Files are created with POSIX mode `0600`; Windows users should restrict the directory's ACLs to their account. Do not share or back up this file to public storage. Rerun setup to rotate credentials; Enter keeps an existing saved field, and declining confirmation or cancelling leaves the file unchanged. Delete only `.aoc/credentials.json` to remove saved credentials without deleting puzzle caches. Setup requires an interactive terminal.
+
+Alternatively, supply credentials through environment variables, preferably from a local secret manager. The tool needs only the **value** of the AoC session cookie, not your GitHub password. Do not paste credentials into chat, source files, or shell history.
 
 | Variable | Meaning |
 | --- | --- |
 | `AOC_SESSION` | AoC session cookie value, without `session=` |
 | `AOC_USER_AGENT` | Tool identity and contact information, such as `github.com/MichaelCTH/AdventOfCode (contact: YOUR_EMAIL)` |
 
-The tool does **not** load `.env` automatically or persist the cookie. `AOC_*` variables are removed from the Pi subprocess environment. Changing the cookie selects a new cache namespace to prevent mixing inputs and answers between accounts.
+`solve` and `doctor` automatically read the saved configuration from this repository's `.aoc/credentials.json`; an explicitly set environment variable overrides its corresponding saved field. Unset stale environment variables to use newly saved values. The tool does **not** load `.env` automatically. Saved credentials are not passed to Pi, and `AOC_*` variables are removed from the Pi subprocess environment. Changing the cookie selects a new cache namespace to prevent mixing inputs and answers between accounts. Pi provider authentication remains separate and unchanged.
 
 ## Usage
 
@@ -196,7 +210,7 @@ This is not the default behavior. The runner first checks whether the part is al
 
 **A successful GET now does not prove that a previous POST never reached the server.** Old errors recorded only as `fetch failed` cannot recover their missing cause after the fact. Never disable TLS certificate validation as a workaround.
 
-Environment variables apply only to the current terminal and newly launched child processes. An already-running Pi cannot inherit a cookie set in another PowerShell window. Run doctor there and share its safe output, not the session value.
+Environment variables apply only to the current terminal and newly launched child processes. An already-running Pi cannot inherit a cookie set in another PowerShell window. Use `npm run aoc -- setup` for repository-local credentials that subsequent CLI invocations can read across terminals, or run doctor in the terminal containing your environment variables. Share doctor's safe output, not the session value.
 
 ## Recovery and Git safeguards
 

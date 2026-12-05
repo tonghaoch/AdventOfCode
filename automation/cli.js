@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { AocClient } from './aoc.js';
+import { loadCredentials } from './credentials.js';
+import { setupCredentials } from './setup.js';
 import { ensureClean } from './runtime.js';
 import { solveDay } from './solver.js';
 import { diagnoseDay } from './doctor.js';
@@ -17,6 +19,7 @@ import { createTiming } from './timing.js';
 import { normalizeCancellation, exitCodeFor } from './cancellation.js';
 
 const help = `AoC + Pi (Node.js 24.11+)
+  npm run aoc -- setup
   npm run aoc -- solve --year 2024 --day 12
   npm run aoc -- solve --year 2024 --day 12 --submit --commit
   npm run aoc -- solve --year 2024 --pending --submit --commit
@@ -24,7 +27,9 @@ const help = `AoC + Pi (Node.js 24.11+)
   npm run aoc -- doctor --year 2025 --day 1
   npm run aoc -- solve --year 2026 --day 1 --wait --submit --commit
 
-Required environment: AOC_SESSION, AOC_USER_AGENT (include contact URL/email).
+Credentials: run setup, or set AOC_SESSION and AOC_USER_AGENT (contact URL/email).
+setup also offers repository-local Git user.name/user.email configuration.
+Environment variables override the Git-ignored local .aoc/credentials.json.
 Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without extensions/tools.
 --attempts N       Maximum cumulative attempts per part (default 3)
 --timeout N        Timeout in seconds per Pi invocation (default 600); excludes release waiting
@@ -53,7 +58,12 @@ async function main() {
     attempts: { type: 'string', default: '3' }, timeout: { type: 'string', default: '600' },
   } });
   if (values.help || !positionals.length) return console.log(help);
-  if (positionals.length !== 1 || !['solve', 'doctor'].includes(positionals[0])) throw new Error('Expected command: solve or doctor. Use --help.');
+  if (positionals.length !== 1 || !['setup', 'solve', 'doctor'].includes(positionals[0])) throw new Error('Expected command: setup, solve or doctor. Use --help.');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  if (positionals[0] === 'setup') {
+    if (process.argv.slice(2).some(arg => arg !== 'setup')) throw new Error('setup does not accept options. Use npm run aoc -- setup.');
+    return setupCredentials({ root });
+  }
   const doctor = positionals[0] === 'doctor';
   if (values.wait && (doctor || !values.day || values.pending)) throw new Error('--wait requires solve and a single --day; doctor and --pending are not supported.');
   if (doctor && (values.submit || values.commit || values.pending || values['retry-uncertain'] || !values.day)) throw new Error('doctor requires --year and --day; --submit, --commit and --pending are not allowed.');
@@ -68,10 +78,9 @@ async function main() {
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20 || !Number.isSafeInteger(timeout) || timeout < 1000 || timeout > 3600000) throw new Error('Invalid attempts (1–20) or timeout (1–3600 seconds).');
   if (values.commit && !values.submit && !values.rebuild) throw new Error('--commit requires --submit or --rebuild.');
   if (values['retry-uncertain'] && (!values.submit || !values.day || values.pending)) throw new Error('--retry-uncertain requires --submit and a single --day.');
-  const root = fileURLToPath(new URL('../', import.meta.url));
-  const session = process.env.AOC_SESSION;
+  const { session, userAgent } = await loadCredentials(root);
   const cancellation = new AbortController();
-  const client = new AocClient({ session, userAgent: process.env.AOC_USER_AGENT, signal: cancellation.signal,
+  const client = new AocClient({ session, userAgent, signal: cancellation.signal,
     onRedirect: ({ status, fromMethod, nextMethod }) => console.log(`AoC HTTP ${status}: ${fromMethod} -> same-origin HTTPS ${nextMethod} (answer POST not replayed)`),
   });
   // Do not expose the cookie to Pi, even through inherited environment variables.
