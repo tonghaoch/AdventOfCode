@@ -1,6 +1,6 @@
 # AoC + Pi Automation (JavaScript)
 
-Requires Node.js 24.11+ and existing Pi authentication. The project pins **GitHub Copilot / GPT-6.2 Astra / high** in `automation/settings.js`. It stops if that model is unavailable rather than silently falling back, and does not change global Pi settings. Solutions use JavaScript ESM. Legacy Go code was retired for the 2024 rebuild and remains available in Git history.
+Requires Node.js 24.11+ and existing Pi authentication. The project pins **GitHub Copilot / GPT-6.2 Astra / medium** in `automation/settings.js`. It stops if that model is unavailable rather than silently falling back, and does not change global Pi settings. Solutions use JavaScript ESM. Legacy Go code was retired for the 2024 rebuild and remains available in Git history.
 
 > AoC discourages AI-assisted solving. This tool is intended for agent experiments on historical puzzles. Respect private leaderboard rules and do not redistribute puzzle statements or personal inputs. See https://adventofcode.com/about.
 
@@ -13,7 +13,7 @@ node automation/pi-worker.js --check  # Initialize the SDK without an inference 
 npm run aoc -- --help
 ```
 
-Authenticate GitHub Copilot in Pi and confirm access to `gpt-6.2-astra`. The SDK explicitly selects the project model and `high`; production solving does not load user/project extensions, skills, or shell tools.
+Authenticate GitHub Copilot in Pi and confirm access to `gpt-6.2-astra`. The SDK explicitly selects the project model and `medium`; production solving does not load user/project extensions, skills, or shell tools.
 
 Run the interactive credential wizard in your terminal:
 

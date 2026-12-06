@@ -33,7 +33,7 @@ Configuration
 Credentials: run setup, or set AOC_SESSION and AOC_USER_AGENT (contact URL/email).
 setup also offers repository-local Git user.name/user.email configuration.
 Environment variables override the Git-ignored local .aoc/credentials.json.
-Pi uses github-copilot/gpt-6.2-astra + high and local credentials, without extensions/tools.
+Pi uses github-copilot/gpt-6.2-astra + medium and local credentials, without extensions/tools.
 
 Options
 --attempts N       Maximum cumulative attempts per part (default 3)

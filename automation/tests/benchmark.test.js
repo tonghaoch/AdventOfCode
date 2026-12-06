@@ -6,7 +6,7 @@ import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from '../settings.j
 test('project pins requested model and effort', () => {
   assert.equal(DEFAULT_PROVIDER, 'github-copilot');
   assert.equal(DEFAULT_MODEL, 'gpt-6.2-astra');
-  assert.equal(DEFAULT_THINKING, 'high');
+  assert.equal(DEFAULT_THINKING, 'medium');
 });
 test('benchmark retains errors and incomplete attempts in denominator', () => {
   const summary = summarize([{ status: 'correct' }, { status: 'wrong_answer' }, { status: 'error' }, { status: 'incomplete' }]);
