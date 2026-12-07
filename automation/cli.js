@@ -18,7 +18,7 @@ import { PiRunner } from './pi-runner.js';
 import { createTiming } from './timing.js';
 import { normalizeCancellation, exitCodeFor } from './cancellation.js';
 import { output, createOutput } from './output.js';
-import { DEFAULT_PROVIDER, DEFAULT_MODEL, DEFAULT_THINKING } from './settings.js';
+import { DEFAULT_PROVIDER, DEFAULT_MODEL, DEFAULT_THINKING, PART2_THINKING } from './settings.js';
 
 const help = `Commands
   npm run aoc -- setup
@@ -33,7 +33,7 @@ Configuration
 Credentials: run setup, or set AOC_SESSION and AOC_USER_AGENT (contact URL/email).
 setup also offers repository-local Git user.name/user.email configuration.
 Environment variables override the Git-ignored local .aoc/credentials.json.
-Pi uses github-copilot/gpt-6.2-astra + medium and local credentials, without extensions/tools.
+Pi uses github-copilot/gpt-6.2-astra (part 1: medium, part 2: high; speed-solve then finalize tests/docs) and local credentials, without extensions/tools.
 
 Options
 --attempts N       Maximum cumulative attempts per part (default 3)
@@ -122,7 +122,7 @@ async function main() {
   output.title(`AoC / ${values.rebuild ? 'Rebuild' : 'Solve'} ${year} / ${batch ? 'Released days' : `Day ${day}`}`);
   output.field('Submission', values.submit ? 'Enabled (real AoC requests)' : 'Disabled');
   output.field('Git commit', values.commit ? 'Enabled (local only; never push)' : 'Disabled');
-  output.field('Model', `${DEFAULT_PROVIDER}/${DEFAULT_MODEL} / ${DEFAULT_THINKING}`);
+  output.field('Model', `${DEFAULT_PROVIDER}/${DEFAULT_MODEL} / part 1: ${DEFAULT_THINKING}, part 2: ${PART2_THINKING}`);
   output.field('Attempts', `${attempts} per part`);
   output.field('Timeout', `${timeout / 1000}s per Pi invocation; excludes release waiting`);
   const timing = createTiming({ releaseAt: values.wait ? releaseTime(year, day) : null });

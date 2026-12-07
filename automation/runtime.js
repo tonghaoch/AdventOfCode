@@ -37,26 +37,33 @@ export async function jsonWrite(file, value) {
   await writeFile(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   await rename(`${file}.tmp`, file);
 }
-export function assertEnglishArtifacts(artifacts) {
+export function assertEnglishArtifacts(artifacts, keys = ['solution', 'tests', 'explanation']) {
   // Regression guard for CJK prose; prompts remain responsible for English in general.
   const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-  for (const key of ['solution', 'tests', 'explanation']) {
+  for (const key of keys) {
     if (cjk.test(artifacts[key] ?? '')) throw new Error(`Artifact ${key} contains non-English CJK text. Rewrite it in English before saving or publishing.`);
   }
 }
-export function parseArtifacts(text) {
+export function parseArtifacts(text, mode = 'full') {
   const clean = text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
   const value = JSON.parse(clean);
-  for (const key of ['solution', 'tests', 'explanation']) {
+  const keys = mode === 'solve' ? ['solution'] : mode === 'finalize' ? ['tests', 'explanation'] : ['solution', 'tests', 'explanation'];
+  for (const key of keys) {
     if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 200000) throw new Error(`Invalid artifact: ${key}`);
   }
-  assertEnglishArtifacts(value);
+  assertEnglishArtifacts(value, keys);
   return value;
 }
 export async function generate(task, timeout) {
   return parseArtifacts(await execute(process.execPath, [worker], {
     input: JSON.stringify(task), timeout, env: safeEnv(true),
-  }));
+  }), task?.mode === 'solve' || task?.mode === 'finalize' ? task.mode : 'full');
+}
+export async function saveSolution(dir, solution) {
+  assertEnglishArtifacts({ solution }, ['solution']);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'package.json'), '{"type":"module"}\n');
+  await writeFile(path.join(dir, 'solution.js'), solution);
 }
 export async function saveArtifacts(dir, artifacts) {
   assertEnglishArtifacts(artifacts);
@@ -72,13 +79,16 @@ export async function runTests(dir) {
   if (!/# pass [1-9]\d*/.test(report) || !/# fail 0\b/.test(report) || !namedTests.some(name => name !== 'solution.test.js')) throw new Error('No passing tests found.');
   return report;
 }
-export async function verify(dir, input, part) {
-  await runTests(dir);
+export async function runSolution(dir, input, part) {
   const permissions = ['--permission', `--allow-fs-read=${dir}`];
   const script = `import { solve } from './solution.js'; let input=''; for await(const c of process.stdin) input+=c; const a=await solve(input,${part}); if(typeof a==='number'&&!Number.isSafeInteger(a)) throw Error('Unsafe numeric answer'); if(!['number','bigint','string'].includes(typeof a)) throw Error('Invalid answer type'); process.stdout.write(String(a));`;
   const answer = (await execute(process.execPath, [...permissions, '--input-type=module', '-e', script], { cwd: dir, input })).trim();
   if (!answer || answer.length > 200 || /\s/.test(answer)) throw new Error('Answer must be a single nonempty token, at most 200 characters.');
   return answer;
+}
+export async function verify(dir, input, part, { runUnitTests = true } = {}) {
+  if (runUnitTests) await runTests(dir);
+  return runSolution(dir, input, part);
 }
 export async function readPublishedArtifacts(root, year, day) {
   const dir = path.join(root, String(year), `Day${String(day).padStart(2, '0')}`);

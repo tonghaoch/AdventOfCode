@@ -7,7 +7,7 @@ JavaScript (Node.js ESM) solutions with a Pi-powered automation pipeline.
 
 ## Setup
 
-Requires Node.js 24.11+ and locally configured Pi credentials for GitHub Copilot / GPT-6.2 Astra. The project uses `medium` reasoning effort.
+Requires Node.js 24.11+ and locally configured Pi credentials for GitHub Copilot / GPT-6.2 Astra. The project uses `medium` reasoning effort for Part 1 and post-submission test/documentation finalization, and `high` for Part 2. During solving, only `solution.js` is generated before submission; `solution.test.js` and `README.md` are generated and verified after accepted answers before publication.
 
 ```sh
 npm ci --ignore-scripts

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { output } from './output.js';
 import { createAgentSession, createExtensionRuntime, SessionManager, ModelRuntime, SettingsManager } from '@earendil-works/pi-coding-agent';
-import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from './settings.js';
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING, thinkingForTask } from './settings.js';
 import { configureWorkerSettings } from './worker-settings.js';
 
 const ipc = process.argv.includes('--ipc');
@@ -35,14 +35,33 @@ modelRuntime.streamSimple = (...args) => {
   send({ type: 'event', id: activeTask.id, stage: 'model_request_started', at: Date.now() });
   return streamSimple(...args);
 };
-async function newSession() {
+async function newSession(thinkingLevel = DEFAULT_THINKING) {
   const settingsManager = configureWorkerSettings(SettingsManager.create(process.cwd()));
-  const { session } = await createAgentSession({ modelRuntime, model, thinkingLevel: DEFAULT_THINKING,
+  const { session } = await createAgentSession({ modelRuntime, model, thinkingLevel,
     tools: [], resourceLoader, settingsManager, sessionManager: SessionManager.inMemory() });
-  if (session.thinkingLevel !== DEFAULT_THINKING) { session.dispose(); throw new Error('Thinking level mismatch.'); }
+  if (session.thinkingLevel !== thinkingLevel) { session.dispose(); throw new Error('Thinking level mismatch.'); }
   return session;
 }
 function promptFor(task) {
+  if (task.mode === 'solve') {
+    return `Solve year ${task.year}, day ${task.day}, part ${task.part}.
+Return JSON with exactly one string property: solution.
+All code comments and identifiers must be in English, regardless of the task or previous artifacts' language.
+solution: ESM source exporting solve(input, part), returning a string, bigint or SAFE integer.
+No file access, network, external dependencies or top-level printing. Preserve previously working parts.
+Use BigInt where needed. Be concise and direct; do not include tests or markdown explanations in this speed-solve step.
+The host runs your solution and returns feedback in subsequent attempts.
+Task data follows:\n${JSON.stringify(task)}`;
+  }
+  if (task.mode === 'finalize') {
+    return `Write tests and documentation for the verified JavaScript solution for year ${task.year}, day ${task.day} (${task.parts} computational part${task.parts === 1 ? '' : 's'}).
+Return JSON with exactly two string properties: tests, explanation.
+All artifact prose, comments, identifiers, test names, and documentation must be in English, regardless of the task or previous artifacts' language.
+tests: ESM node:test tests importing solve from './solution.js'. Include meaningful assertions for all ${task.parts} computational part${task.parts === 1 ? '' : 's'}${task.parts === 1 ? ' and verify non-computational Part 2 is rejected if appropriate' : ''}. Use your OWN small hand-verifiable test inputs, not copied official examples or personal input.
+explanation: original English Markdown with algorithm and complexity and puzzle URL https://adventofcode.com/${task.year}/day/${task.day}; no copied statement or input.
+Do not modify solution.js; write tests that match the verified solution provided in task.solution.
+Task data follows:\n${JSON.stringify(task)}`;
+  }
   return `Solve year ${task.year}, day ${task.day}, part ${task.part}.
 Return JSON with exactly three string properties: solution, tests, explanation.
 All artifact prose, comments, identifiers, test names, and documentation must be in English, regardless of the task or previous artifacts' language.
@@ -54,8 +73,14 @@ Use BigInt where needed. The host runs tests and your solution and returns feedb
 Task data follows:\n${JSON.stringify(task)}`;
 }
 async function solve(task, id) {
-  const session = preparedSession ?? await newSession();
-  preparedSession = null;
+  const targetThinking = thinkingForTask(task);
+  let session;
+  if (preparedSession && preparedSession.thinkingLevel === targetThinking) {
+    session = preparedSession;
+    preparedSession = null;
+  } else {
+    session = await newSession(targetThinking);
+  }
   activeSession = session;
   activeTask = { id };
   const started = Date.now();

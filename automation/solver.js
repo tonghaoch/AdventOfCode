@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
-import { jsonRead, jsonWrite, generate, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
+import { jsonRead, jsonWrite, generate, saveSolution, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
 import { isFinalDay, recordFinalStar } from './finale.js';
 import { output } from './output.js';
 
@@ -95,16 +95,22 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
       output.run(`${year} day ${day} part ${part}: ${reuse ? 'revalidate saved candidate' : `Pi attempt ${p.attempts}/${attempts}`}`);
       try {
         startInput();
-        const artifacts = reuse ? (state.pendingArtifacts?.part === part ? state.pendingArtifacts.artifacts : state.artifacts) : await generateImpl({ year, day, part, puzzle: puzzle.articles, previous: state.artifacts, feedback: p.feedback, wrongAnswers: p.wrong }, timeout);
-        await saveArtifacts(work, artifacts);
+        const previous = state.artifacts ? { solution: state.artifacts.solution } : undefined;
+        const rawArtifacts = reuse ? (state.pendingArtifacts?.part === part ? state.pendingArtifacts.artifacts : state.artifacts) : await generateImpl({ mode: 'solve', year, day, part, puzzle: puzzle.articles, previous, feedback: p.feedback, wrongAnswers: p.wrong }, timeout);
+        const artifacts = typeof rawArtifacts?.tests === 'string' && typeof rawArtifacts?.explanation === 'string'
+          ? rawArtifacts
+          : { solution: rawArtifacts.solution, ...(rawArtifacts._meta ? { _meta: rawArtifacts._meta } : {}) };
+        const hasFull = typeof artifacts.tests === 'string' && typeof artifacts.explanation === 'string';
+        if (hasFull) await saveArtifacts(work, artifacts);
+        else await saveSolution(work, artifacts.solution);
         state.pendingArtifacts = { part, artifacts };
         await save();
         const input = await requireInput();
-        const answer = await verifyImpl(work, input, part);
+        const answer = await verifyImpl(work, input, part, { runUnitTests: hasFull });
         // Reject regressions before sending any new answer.
         for (let earlier = 1; earlier < part; earlier++) {
           const expected = puzzle.answers[earlier - 1];
-          if (expected !== undefined && await verifyImpl(work, input, earlier) !== expected) throw new Error(`Regression in part ${earlier}.`);
+          if (expected !== undefined && await verifyImpl(work, input, earlier, { runUnitTests: false }) !== expected) throw new Error(`Regression in part ${earlier}.`);
         }
         if (p.wrong.includes(answer)) throw new Error('Generated a previously rejected answer.');
         if (retryPending && answer !== p.inflight.answer) throw new Error('Saved code no longer reproduces the pending answer; retry refused.');
@@ -186,11 +192,56 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     const published = state.published || (finale && preferExistingFinale) ? await readPublishedArtifacts(root, year, day) : null;
     if (finale && state.artifacts && state.artifactPart === 2 && !published) throw new Error('Legacy final-star solver artifacts require manual review. Supply reviewed Part 1-only files before publishing.');
     if (published || state.artifacts) {
-      await saveArtifacts(work, published ?? state.artifacts);
+      let toPublish = published ?? state.artifacts;
       const input = await requireInput();
-      for (let part = 1; part <= computationalParts; part++) {
-        if (await verifyImpl(work, input, part) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
-        signal?.throwIfAborted();
+      if (!published && (typeof toPublish.tests !== 'string' || typeof toPublish.explanation !== 'string')) {
+        output.section('Finalize tests and documentation');
+        let feedback;
+        let finalized = false;
+        const maxFinalizeAttempts = Math.max(2, attempts);
+        for (let attempt = 1; attempt <= maxFinalizeAttempts; attempt++) {
+          signal?.throwIfAborted();
+          output.run(`${year} day ${day}: generating tests and explanation (${attempt}/${maxFinalizeAttempts})`);
+          try {
+            const generated = await generateImpl({
+              mode: 'finalize',
+              year,
+              day,
+              parts: computationalParts,
+              puzzle: puzzle.articles.slice(0, computationalParts),
+              solution: toPublish.solution,
+              feedback,
+            }, timeout);
+            const merged = {
+              solution: toPublish.solution,
+              tests: generated.tests,
+              explanation: generated.explanation,
+              ...(toPublish._meta ? { _meta: toPublish._meta } : {}),
+              ...(generated._meta ? { _finalizeMeta: generated._meta } : {}),
+            };
+            await saveArtifacts(work, merged);
+            for (let part = 1; part <= computationalParts; part++) {
+              if (await verifyImpl(work, input, part, { runUnitTests: part === 1 }) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
+              signal?.throwIfAborted();
+            }
+            state.artifacts = merged;
+            toPublish = merged;
+            await save();
+            finalized = true;
+            break;
+          } catch (error) {
+            signal?.throwIfAborted();
+            feedback = error.message;
+            output.warn(`Finalization attempt failed: ${error.message.slice(0, 400)}`);
+          }
+        }
+        if (!finalized) throw new Error(`Day ${day}: failed to finalize tests and explanation after accepted submission.`);
+      } else {
+        await saveArtifacts(work, toPublish);
+        for (let part = 1; part <= computationalParts; part++) {
+          if (await verifyImpl(work, input, part, { runUnitTests: part === 1 }) !== puzzle.answers[part - 1]) throw new Error('Final verification failed.');
+          signal?.throwIfAborted();
+        }
       }
       signal?.throwIfAborted();
       await publishImpl(root, year, day, work, commit, { signal });

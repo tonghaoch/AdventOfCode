@@ -72,8 +72,8 @@ export async function rebuildDay(options) {
       if (actual.answers[part - 1] === undefined && options.submit) await refresh();
       return actual.answers[part - 1] !== undefined;
     },
-    verifyImpl: async (work, input, part) => {
-      const answer = await verifyImpl(work, input, part);
+    verifyImpl: async (work, input, part, opts) => {
+      const answer = await verifyImpl(work, input, part, opts);
       const expected = actual.answers[part - 1];
       if (expected !== undefined && answer !== expected) throw new Error('Rebuilt solution failed accepted-answer comparison. Review the algorithm and tests; expected answer is withheld.');
       if (expected === undefined && normal?.parts?.[part]?.wrong?.includes(answer)) throw new Error('Candidate was already rejected in the normal run; no POST allowed.');

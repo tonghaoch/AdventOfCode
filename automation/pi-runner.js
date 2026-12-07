@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { worker, safeEnv, parseArtifacts } from './runtime.js';
-import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from './settings.js';
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING, thinkingForTask } from './settings.js';
 
 // One credential-isolated process, with a new in-memory Pi session per task.
 export class PiRunner {
@@ -54,8 +54,9 @@ export class PiRunner {
             try {
               const encoded = JSON.stringify(message.result);
               if (encoded.length > 2000000) throw new Error('Pi result exceeds the output limit.');
-              const result = parseArtifacts(encoded);
-              if (result._meta?.model !== DEFAULT_MODEL || result._meta?.provider !== DEFAULT_PROVIDER || result._meta?.thinking !== DEFAULT_THINKING) throw new Error('Pi result model/effort mismatch.');
+              const mode = pending.taskMode;
+              const result = parseArtifacts(encoded, mode);
+              if (result._meta?.model !== DEFAULT_MODEL || result._meta?.provider !== DEFAULT_PROVIDER || result._meta?.thinking !== pending.expectedThinking) throw new Error('Pi result model/effort mismatch.');
               pending.resolve(result);
             } catch (error) { pending.reject(error); }
           }
@@ -75,10 +76,12 @@ export class PiRunner {
     if (this.pending) throw new Error('Pi runner accepts only one task at a time.');
     const id = String(++this.sequence);
     const context = { year: task.year, day: task.day, part: task.part, requestId: id };
+    const expectedThinking = thinkingForTask(task);
+    const taskMode = task?.mode === 'solve' || task?.mode === 'finalize' ? task.mode : 'full';
     const child = this.child;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.fail(new Error('Pi task timed out.')), timeout);
-      this.pending = { id, context, resolve, reject, timer };
+      this.pending = { id, context, expectedThinking, taskMode, resolve, reject, timer };
       try {
         this.onEvent('task_dispatched', { at: Date.now(), ...context, workerPid: child.pid });
         if (this.child !== child || this.pending?.id !== id) return; // A callback may cancel synchronously.

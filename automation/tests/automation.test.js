@@ -171,6 +171,67 @@ test('generation failures respect cumulative attempt budget', async t => {
   await assert.rejects(solveDay(f.options), /attempt limit/);
   assert.equal(f.counts().posts, 0);
 });
+test('speed-solve defers tests and explanation until after both parts are accepted', async t => {
+  const f = await fixture(t);
+  const calls = [];
+  const verifyCalls = [];
+  await solveDay({
+    ...f.options,
+    generateImpl: async task => {
+      calls.push({ mode: task.mode, part: task.part, parts: task.parts, hasPrevSolution: !!task.previous?.solution, hasPrevTests: !!task.previous?.tests });
+      if (task.mode === 'solve') return { solution: artifacts.solution };
+      if (task.mode === 'finalize') return { tests: artifacts.tests, explanation: artifacts.explanation };
+      throw new Error(`Unexpected mode: ${task.mode}`);
+    },
+    verifyImpl: async (work, input, part, opts) => {
+      verifyCalls.push({ part, runUnitTests: opts?.runUnitTests });
+      return verify(work, input, part, opts);
+    },
+    publishImpl: async (_root, _year, _day, work) => {
+      assert.equal(await readFile(path.join(work, 'solution.js'), 'utf8'), artifacts.solution);
+      assert.equal(await readFile(path.join(work, 'solution.test.js'), 'utf8'), artifacts.tests);
+      assert.equal(await readFile(path.join(work, 'README.md'), 'utf8'), artifacts.explanation);
+    },
+  });
+  assert.deepEqual(calls, [
+    { mode: 'solve', part: 1, parts: undefined, hasPrevSolution: false, hasPrevTests: false },
+    { mode: 'solve', part: 2, parts: undefined, hasPrevSolution: true, hasPrevTests: false },
+    { mode: 'finalize', part: undefined, parts: 2, hasPrevSolution: false, hasPrevTests: false },
+  ]);
+  // During solve, unit tests are deferred; during finalization, unit tests run before publish.
+  assert.deepEqual(verifyCalls, [
+    { part: 1, runUnitTests: false },
+    { part: 2, runUnitTests: false },
+    { part: 1, runUnitTests: false },
+    { part: 1, runUnitTests: true },
+    { part: 2, runUnitTests: false },
+  ]);
+  assert.equal(f.counts().posts, 2);
+  const state = await f.state();
+  assert.equal(state.published, true);
+  assert.equal(state.artifacts.tests, artifacts.tests);
+  assert.equal(state.artifacts.explanation, artifacts.explanation);
+});
+test('finalization retries if generated tests fail and still publishes once passing', async t => {
+  const f = await fixture(t);
+  let finalizeAttempt = 0;
+  let published = 0;
+  await solveDay({
+    ...f.options,
+    generateImpl: async task => {
+      if (task.mode === 'solve') return { solution: artifacts.solution };
+      finalizeAttempt++;
+      if (finalizeAttempt === 1) return { tests: "import test from 'node:test'; import assert from 'node:assert/strict'; test('broken', () => assert.equal(1, 2));", explanation: artifacts.explanation };
+      assert.match(task.feedback, /not ok|failed/i);
+      return { tests: artifacts.tests, explanation: artifacts.explanation };
+    },
+    verifyImpl: verify,
+    publishImpl: async () => { published++; },
+  });
+  assert.equal(finalizeAttempt, 2);
+  assert.equal(published, 1);
+  assert.equal(f.counts().posts, 2);
+});
 test('Git publishes only allowlisted files and refuses dirty worktree', async t => {
   const root = await temp(t), work = await temp(t);
   await git(root, ['init']);

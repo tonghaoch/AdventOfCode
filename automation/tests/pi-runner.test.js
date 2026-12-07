@@ -18,12 +18,20 @@ test('prewarm makes no model request, strips AoC credentials and reuses a single
   assert.equal(r.readyDetails.hasAocCredentials, false);
   assert.deepEqual(events.map(e => e.stage), ['worker_start', 'worker_ready']);
   const pid = r.readyDetails.workerPid;
-  const first = await r.generate({ year: 2024, day: 1, part: 1 }, 3000);
-  const second = await r.generate({ year: 2024, day: 1, part: 2 }, 3000);
+  const first = await r.generate({ mode: 'solve', year: 2024, day: 1, part: 1 }, 3000);
+  const second = await r.generate({ mode: 'solve', year: 2024, day: 1, part: 2 }, 3000);
+  const finalized = await r.generate({ mode: 'finalize', year: 2024, day: 1, parts: 2, solution: second.solution }, 3000);
   assert.equal(r.readyDetails.workerPid, pid);
   assert.notEqual(first._meta.requestId, second._meta.requestId);
+  assert.equal(first._meta.thinking, 'medium');
+  assert.equal(second._meta.thinking, 'high');
+  assert.equal(finalized._meta.thinking, 'medium');
+  assert.equal(first.tests, undefined);
+  assert.equal(second.explanation, undefined);
+  assert.equal(typeof finalized.tests, 'string');
+  assert.equal(typeof finalized.explanation, 'string');
   assert.equal(events.filter(e => e.stage === 'worker_start').length, 1);
-  assert.equal(events.filter(e => e.stage === 'model_request_started').length, 2);
+  assert.equal(events.filter(e => e.stage === 'model_request_started').length, 3);
 });
 test('disposing between ready and dispatch rejects cleanly without a pending timer', async t => {
   const events = [];
