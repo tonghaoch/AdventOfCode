@@ -39,7 +39,7 @@ Options
 --attempts N       Maximum cumulative attempts per part (default 3)
 --timeout N        Timeout in seconds per Pi invocation (default 600); excludes release waiting
 --wait             Wait for one --day to unlock at 00:00 EST (05:00 UTC).
-                   Prewarm Pi at T-60s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.
+                   Prewarm Pi at T-120s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.
                    Requires solve + --day; cannot combine with --pending.
 --submit           Permit real AoC answer submissions and automatic final-star claiming
 --retry-uncertain  Explicitly authorize one retry of a saved uncertain candidate;

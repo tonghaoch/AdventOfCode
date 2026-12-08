@@ -5,7 +5,7 @@ import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING, thinkingForTask } fr
 
 // One credential-isolated process, with a new in-memory Pi session per task.
 export class PiRunner {
-  constructor({ workerPath = worker, startupTimeout = 30000, signal, onEvent = () => {} } = {}) {
+  constructor({ workerPath = worker, startupTimeout = 90000, signal, onEvent = () => {} } = {}) {
     this.workerPath = workerPath; this.startupTimeout = startupTimeout;
     this.signal = signal; this.onEvent = onEvent; this.sequence = 0;
     this.child = null; this.ready = null; this.pending = null; this.closed = false;

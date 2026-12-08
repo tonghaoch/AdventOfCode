@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { releaseTime, waitForPuzzleRelease, waitWithSignals, MAX_RELEASE_CHECKS, PREWARM_LEAD_MS, RELEASE_BUFFER_MS, CHECK_INTERVAL_MS } from '../wait.js';
+import { releaseTime, waitForPuzzleRelease, waitWithSignals, MAX_RELEASE_CHECKS, PREWARM_LEAD_MS, PREWARM_MAX_ATTEMPTS, RELEASE_BUFFER_MS, CHECK_INTERVAL_MS } from '../wait.js';
 import { AocClient } from '../aoc.js';
 import { execute } from '../runtime.js';
 import { AOC_REQUEST_INTERVAL_MS } from '../settings.js';
@@ -37,9 +37,10 @@ test('release schedule is December midnight EST, independent of local timezone',
   assert.equal(new Date(releaseTime(2025, 12)).toISOString(), '2025-12-12T05:00:00.000Z');
   for (const [year, day] of [[2025, 13], [2024, 26], [2024, 0], [2014, 1], [2024, 1.5], [NaN, 1]]) assert.throws(() => releaseTime(year, day));
 });
-test('Pi prepares at T-60 while the first puzzle request starts at T+1', async () => {
-  const c = clock(release - 90000);
+test('Pi prepares at T-120 while the first puzzle request starts at T+1', async () => {
+  const c = clock(release - 150000);
   assert.equal(await waitForPuzzleRelease(c.options), puzzle);
+  assert.equal(PREWARM_LEAD_MS, 120000);
   assert.deepEqual(c.preparedAt, [release - PREWARM_LEAD_MS]);
   assert.deepEqual(c.requestedAt, [release + RELEASE_BUFFER_MS]);
   assert.ok(c.events.some(e => e.stage === 'puzzle_received' && e.at === release + RELEASE_BUFFER_MS));
@@ -66,10 +67,30 @@ test('slow prewarm does not postpone the direct GET but must finish before hando
   assert.deepEqual(c.requestedAt, [release + RELEASE_BUFFER_MS]);
   assert.equal(preparationFinished, true);
 });
-test('failed prewarm stops before release without fetching or inference', async () => {
-  const c = clock(release - 90000);
-  c.options.prepare = async () => { throw new Error('SDK unavailable'); };
+test('transient prewarm timeout retries before release and hands off once ready', async () => {
+  const c = clock(release - 150000);
+  let attempts = 0;
+  c.options.prepare = async () => {
+    attempts++;
+    c.preparedAt.push(c.now());
+    if (attempts === 1) {
+      c.advance(30000);
+      throw new Error('Pi prewarm timed out; no model request started.');
+    }
+    c.advance(20000);
+  };
+  assert.equal(await waitForPuzzleRelease(c.options), puzzle);
+  assert.equal(attempts, 2);
+  assert.equal(c.calls(), 1);
+  assert.deepEqual(c.requestedAt, [release + RELEASE_BUFFER_MS]);
+  assert.ok(c.logs.some(line => line.includes('Pi prewarm attempt 1/3 failed')));
+});
+test('failed prewarm exhausts bounded retries and stops before release without fetching or inference', async () => {
+  const c = clock(release - 150000);
+  let attempts = 0;
+  c.options.prepare = async () => { attempts++; throw new Error('SDK unavailable'); };
   await assert.rejects(waitForPuzzleRelease(c.options), /SDK unavailable/);
+  assert.equal(attempts, PREWARM_MAX_ATTEMPTS);
   assert.equal(c.calls(), 0);
   assert.ok(c.now() < release);
 });

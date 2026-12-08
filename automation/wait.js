@@ -3,7 +3,9 @@ import { isFinalDay } from './finale.js';
 import { AOC_REQUEST_INTERVAL_MS } from './settings.js';
 import { createOutput } from './output.js';
 
-export const PREWARM_LEAD_MS = 60000;
+export const PREWARM_LEAD_MS = 120000;
+export const PREWARM_MAX_ATTEMPTS = 3;
+export const PREWARM_RETRY_DELAY_MS = 2000;
 export const RELEASE_BUFFER_MS = 1000;
 export const CHECK_INTERVAL_MS = AOC_REQUEST_INTERVAL_MS;
 export const MAX_RELEASE_CHECKS = 5;
@@ -34,8 +36,24 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
     if (preparation) return;
     mark('prewarm_started');
     // Observe rejection immediately, even while the clock or HTTP request is awaited.
-    try { preparation = Promise.resolve(prepare(signal)).then(() => { preparationDone = true; }, error => { preparationError = error; }); }
-    catch (error) { preparationError = error; preparation = Promise.resolve(); }
+    preparation = (async () => {
+      for (let attempt = 1; attempt <= PREWARM_MAX_ATTEMPTS; attempt++) {
+        signal?.throwIfAborted();
+        try {
+          await prepare(signal);
+          preparationDone = true;
+          return;
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (attempt >= PREWARM_MAX_ATTEMPTS || now() >= firstProbeAt) {
+            preparationError = error;
+            return;
+          }
+          ui.warn(`Pi prewarm attempt ${attempt}/${PREWARM_MAX_ATTEMPTS} failed (${error.message}); retrying before release.`);
+          await sleep(Math.min(PREWARM_RETRY_DELAY_MS, Math.max(1, firstProbeAt - now())), signal);
+        }
+      }
+    })().catch(error => { preparationError = error; });
   }
   function checkPreparation() {
     if (preparationError) throw preparationError;
@@ -43,7 +61,7 @@ export async function waitForPuzzleRelease({ client, year, day, signal, now = Da
   }
   signal?.throwIfAborted();
   if (now() < firstProbeAt) {
-    ui.info(`Waiting for ${year} Day ${day}: December ${day} 00:00 EST (UTC-5), ${new Date(release).toISOString()}. Pi prewarms at T-60s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.`);
+    ui.info(`Waiting for ${year} Day ${day}: December ${day} 00:00 EST (UTC-5), ${new Date(release).toISOString()}. Pi prewarms at T-${PREWARM_LEAD_MS / 1000}s; puzzle probes target T+1s, +3s, +5s, +7s, +9s.`);
     ui.warn('No model inference or puzzle requests before release. Keep this process running; it cannot wake a sleeping computer.');
   }
   while (now() < firstProbeAt) {

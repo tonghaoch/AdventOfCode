@@ -70,9 +70,13 @@ test('cancellation stops pending inference and prevents future tasks', async t =
   await assert.rejects(r.generate({ part: 2 }, 3000), /Operator cancelled/);
   assert.equal(r.child, null);
 });
-test('startup timeout is separate from task timeout and cleanup is idempotent', async t => {
+test('startup timeout is separate from task timeout, allows retry after timeout, and cleanup is idempotent', async t => {
+  assert.equal(new PiRunner().startupTimeout, 90000);
   const r = runner(t, { startupTimeout: 1 });
   await assert.rejects(r.start(), /prewarm timed out/);
+  r.startupTimeout = 5000;
+  await r.start();
+  assert.equal(r.isReady(), true);
   r.dispose(); r.dispose();
   await assert.rejects(r.start(), /closed/);
 });
