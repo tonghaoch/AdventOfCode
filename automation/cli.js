@@ -9,8 +9,7 @@ import { setupCredentials } from './setup.js';
 import { ensureClean } from './runtime.js';
 import { solveDay } from './solver.js';
 import { diagnoseDay } from './doctor.js';
-import { auditYear } from './audit-year.js';
-import { isFinalDay } from './finale.js';
+import { auditYear, detectFinalDay } from './audit-year.js';
 import { rebuildDay, rebuildCache } from './rebuild.js';
 import { claimFinalStar } from './final-claim.js';
 import { releaseTime, waitForPuzzleRelease } from './wait.js';
@@ -162,10 +161,14 @@ async function main() {
         generateImpl: (task, limit) => runner.generate(task, limit),
         finalizeEvent: () => claimFinalStar({ client, cache, year, day: target, allowSubmit: !!values.submit, retryUncertain: !!values['retry-uncertain'] }),
       });
-      if (batch && days.some(target => isFinalDay(year, target))) {
-        const audit = await auditYear({ root, cache: values.rebuild ? rebuildCache(cache) : cache, year });
-        output.section('Year-end audit (cached site state and last-fetched remote refs)');
-        output.json({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind });
+      if (batch) {
+        const auditCache = values.rebuild ? rebuildCache(cache) : cache;
+        const finalDay = await detectFinalDay({ cache: auditCache, year });
+        if (finalDay && days.includes(finalDay)) {
+          const audit = await auditYear({ root, cache: auditCache, year });
+          output.section('Year-end audit (cached site state and last-fetched remote refs)');
+          output.json({ ...audit.summary, finalStar: audit.days.at(-1).finalStar, ahead: audit.ahead, behind: audit.behind });
+        }
       }
       cancellation.signal.throwIfAborted();
       timing.mark('run_finished', { status: 'complete' });

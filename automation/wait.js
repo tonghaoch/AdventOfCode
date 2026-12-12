@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { isFinalDay } from './finale.js';
+import { knownFinalDay } from './finale.js';
 import { AOC_REQUEST_INTERVAL_MS } from './settings.js';
 import { createOutput } from './output.js';
 
@@ -14,7 +14,7 @@ const MAX_SLEEP_MS = 60000;
 
 export function releaseTime(year, day) {
   if (!Number.isInteger(year) || year < 2015 || year > 9999 || !Number.isInteger(day) || day < 1 || day > 25) throw new Error('Invalid release year or day.');
-  const knownLastDay = Array.from({ length: 25 }, (_, i) => i + 1).find(d => isFinalDay(year, d));
+  const knownLastDay = knownFinalDay(year);
   if (knownLastDay && day > knownLastDay) throw new Error(`Year ${year} has only ${knownLastDay} days; Day ${day} does not exist.`);
   return Date.UTC(year, 11, day, 5, 0, 0); // Midnight EST, not the host timezone or EDT.
 }

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { jsonRead, jsonWrite, generate, saveSolution, saveArtifacts, verify, publish, readPublishedArtifacts } from './runtime.js';
-import { isFinalDay, recordFinalStar } from './finale.js';
+import { canBeFinalDay, isFinalPuzzle, recordFinalStar } from './finale.js';
 import { output } from './output.js';
 
 export async function solveDay({ root, cache, client, year, day, submit, commit, attempts, timeout, retryUncertain = false,
@@ -19,8 +19,8 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
   if (!initialPuzzle) onEvent('puzzle_request_started', { year, day });
   let puzzle = initialPuzzle ?? await client.puzzle(year, day);
   onEvent(initialPuzzle ? 'puzzle_reused' : 'puzzle_received', { year, day });
-  const finale = isFinalDay(year, day);
-  const computationalParts = finale ? 1 : 2;
+  let finale = isFinalPuzzle(puzzle, year, day);
+  let computationalParts = finale ? 1 : 2;
   if (puzzle.eventYear !== undefined && puzzle.eventYear !== year) throw new Error('Completion page belongs to a different event year.');
   if (finale && puzzle.complete && !puzzle.answers.length) {
     const previous = await jsonRead(path.join(dir, 'puzzle.json'), null);
@@ -162,9 +162,49 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
         onEvent('puzzle_request_started', { year, day });
         puzzle = await client.puzzle(year, day);
         onEvent('puzzle_received', { year, day });
+        if (puzzle.eventYear !== undefined && puzzle.eventYear !== year) throw new Error('Completion page belongs to a different event year.');
         await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
         if (!puzzle.complete && puzzle.answers[part - 1] !== p.candidate) throw new Error('Accepted response not reflected on puzzle page; stopped.');
+        if (!finale && isFinalPuzzle(puzzle, year, day)) {
+          finale = true;
+          computationalParts = 1;
+        }
         output.success(`Day ${day} part ${part}: ${local ? 'matched the accepted answer locally; no POST' : 'AoC acceptance confirmed'}.`);
+        break;
+      }
+      if (result.status === 'event_complete') {
+        if (result.eventYear !== year) throw new Error('Completion response belongs to a different event year.');
+        p.correct = true;
+        p.verification = 'aoc_event_completion';
+        delete p.inflight;
+        accepted = true;
+        await save();
+        onEvent('puzzle_request_started', { year, day });
+        const refreshed = await client.puzzle(year, day);
+        onEvent('puzzle_received', { year, day });
+        if (refreshed.eventYear !== undefined && refreshed.eventYear !== year) throw new Error('Completion page belongs to a different event year.');
+        const isFinale = canBeFinalDay(year, day) && refreshed.answers.length <= 1;
+        if (isFinale) {
+          finale = true;
+          computationalParts = 1;
+          recordFinalStar(state, true, 'aoc_submission_congratulations');
+          await save();
+        }
+        const hadStoredAnswers = puzzle.answers.length > 0;
+        const preserved = isFinale
+          ? (hadStoredAnswers ? puzzle.answers.slice(0, 1) : (part === 1 ? [p.candidate] : []))
+          : [...puzzle.answers.slice(0, part - 1), p.candidate];
+        const answerSource = hadStoredAnswers && isFinale ? 'previous_authenticated_snapshot' : 'aoc_event_completion_submission';
+        const { finalStar: _refreshedFinalStar, ...rest } = refreshed;
+        puzzle = {
+          ...rest,
+          complete: true,
+          ...(isFinale ? { finalStar: true } : {}),
+          eventYear: refreshed.eventYear ?? year,
+          ...(!refreshed.answers.length && preserved.length ? { answers: preserved, acceptedAnswerSource: answerSource } : {}),
+        };
+        await jsonWrite(path.join(dir, 'puzzle.json'), puzzle);
+        output.success(`Day ${day}: AoC confirmed completion of all puzzles for ${year}.`);
         break;
       }
       if (['wrong', 'cooldown'].includes(result.status)) {
@@ -181,7 +221,7 @@ export async function solveDay({ root, cache, client, year, day, submit, commit,
     if (!accepted) throw new Error(`Day ${day} part ${part}: attempt limit reached. Increase --attempts explicitly to allow further work.`);
   }
   if (finale) {
-    recordFinalStar(state, puzzle.complete, completionEvidence);
+    recordFinalStar(state, puzzle.complete, state.finalStar?.status === 'complete' ? state.finalStar.evidence : completionEvidence);
     await save();
     if (!puzzle.complete) output.info(`Day ${day}: all computational parts complete. ${submit && finalizeEvent ? 'The workflow will automatically check and submit the final-star form.' : 'Final-star claiming is disabled in this run; use --submit to enable it.'}`);
   }

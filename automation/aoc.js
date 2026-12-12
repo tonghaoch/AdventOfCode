@@ -1,7 +1,7 @@
 import { load } from 'cheerio';
 import { setTimeout as delay } from 'node:timers/promises';
 import { aocNetworkError } from './network-error.js';
-import { completedEventYear, isFinalDay } from './finale.js';
+import { canBeFinalDay, completedEventYear } from './finale.js';
 import { AOC_REQUEST_INTERVAL_MS } from './settings.js';
 
 export function parseCalendar(html, year) {
@@ -12,6 +12,19 @@ export function parseCalendar(html, year) {
     if (match) days.add(Number(match[1]));
   });
   return [...days].sort((a, b) => a - b);
+}
+
+function isFinalClaimForm($, form) {
+  if (form.find('textarea,select').toArray().some(el => $(el).attr('disabled') === undefined)) return false;
+  let submits = 0;
+  for (const el of form.find('input,button').toArray()) {
+    const control = $(el);
+    if (control.attr('disabled') !== undefined) continue;
+    const type = (control.attr('type') || (el.tagName === 'button' ? 'submit' : 'text')).toLowerCase();
+    if (type !== 'hidden' && type !== 'submit') return false;
+    if (type === 'submit') submits++;
+  }
+  return submits === 1;
 }
 
 export function parsePuzzle(html) {
@@ -25,7 +38,17 @@ export function parsePuzzle(html) {
     if ($(el).text().includes('Your puzzle answer was')) answers.push($(el).find('code').text());
   });
   const complete = eventYear !== null || /Both parts of this puzzle are complete|You have completed every puzzle/.test(main);
-  return { articles, answers, complete, ...(eventYear !== null ? { eventYear } : {}) };
+  const mainForms = $('main form').toArray();
+  const level2Forms = mainForms.filter(el =>
+    $(el).find('input[name="level"]').toArray().some(input => $(input).attr('value') === '2'));
+  const hasFinalClaimForm = !complete && answers.length === 1 && level2Forms.length === 1 && isFinalClaimForm($, $(level2Forms[0]));
+  const awaitingFinalStar = !complete && answers.length === 1 && articles.length >= 2 && $('.user').length > 0 && mainForms.length === 0;
+  const finalStar = (eventYear !== null && answers.length <= 1) || (complete && answers.length === 1) || hasFinalClaimForm || awaitingFinalStar;
+  return {
+    articles, answers, complete,
+    ...(eventYear !== null ? { eventYear } : {}),
+    ...(finalStar ? { finalStar: true } : {}),
+  };
 }
 
 export function parseSubmission(html) {
@@ -47,7 +70,7 @@ export function parseSubmission(html) {
 // Parse a dedicated final-star form, never an ordinary answer-entry form.
 // Hidden values remain in memory and are submitted verbatim, not guessed or logged.
 export function parseFinalClaimPage(html, year, day) {
-  if (!isFinalDay(year, day)) throw new Error('Final-star claiming requires a known final day.');
+  if (!canBeFinalDay(year, day)) throw new Error('Final-star claiming requires a known final day.');
   const $ = load(html);
   if (!$('.user').length) throw new Error('Authenticated AoC page required for final-star claiming.');
   const puzzle = parsePuzzle(html);
@@ -171,7 +194,7 @@ export class AocClient {
   }
   input(year, day) { return this.request(`/${year}/day/${day}/input`); }
   finalClaimPage(year, day) {
-    if (!isFinalDay(year, day)) throw new Error('Not a known final day.');
+    if (!canBeFinalDay(year, day)) throw new Error('Not a known final day.');
     return this.request(`/${year}/day/${day}`).then(html => parseFinalClaimPage(html, year, day));
   }
   async submit(year, day, part, answer) {

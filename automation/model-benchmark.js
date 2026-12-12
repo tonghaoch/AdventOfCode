@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createOutput, output } from './output.js';
 import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from './runtime.js';
-import { isFinalDay } from './finale.js';
+import { isFinalDay, knownFinalDay } from './finale.js';
 
 const progress = createOutput({ stdout: process.stderr });
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -64,7 +64,7 @@ export function parseCasesSpec(spec, year) {
     return DEFAULT_2025_SCREEN_CASES;
   }
   if (spec === 'all') {
-    const maxDay = year === 2025 ? 12 : 25;
+    const maxDay = knownFinalDay(year) ?? 25;
     const cases = [];
     for (let day = 1; day <= maxDay; day++) {
       const parts = isFinalDay(year, day) ? [1] : [1, 2];

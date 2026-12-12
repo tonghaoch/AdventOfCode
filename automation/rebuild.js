@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { solveDay } from './solver.js';
-import { isFinalDay } from './finale.js';
+import { isFinalPuzzle } from './finale.js';
 import { jsonRead, jsonWrite, snapshotPublishedFiles, publish, verify } from './runtime.js';
 
 export const rebuildCache = cache => path.join(cache, 'rebuild-v1');
@@ -17,8 +17,8 @@ export async function rebuildDay(options) {
     original = await snapshotPublishedFiles(root, year, day);
     await jsonWrite(originalFile, original);
   }
-  const count = isFinalDay(year, day) ? 1 : 2;
   let actual, normal, prefetched = options.initialPuzzle;
+  const count = () => (isFinalPuzzle(actual, year, day) ? 1 : 2);
   async function refresh() {
     if (prefetched) { actual = prefetched; prefetched = null; }
     else {
@@ -26,7 +26,7 @@ export async function rebuildDay(options) {
       actual = await client.puzzle(year, day);
       options.onEvent?.('puzzle_received', { year, day });
     }
-    if (actual.complete && actual.answers.length < count) throw new Error('Completed puzzle lacks accepted answers; cannot safely rebuild.');
+    if (actual.complete && actual.answers.length < count()) throw new Error('Completed puzzle lacks accepted answers; cannot safely rebuild.');
     normal = await jsonRead(path.join(cache, String(year), String(day), 'state.json'), null);
     for (const [part, value] of Object.entries(normal?.parts ?? {})) {
       if (value.inflight && !actual.complete && actual.answers[Number(part) - 1] === undefined) throw new Error('An uncertain normal-run submission exists. Reconcile it without --rebuild first.');
@@ -36,9 +36,10 @@ export async function rebuildDay(options) {
   const proxy = {
     async puzzle() {
       await refresh();
+      const needed = count();
       const state = await jsonRead(path.join(dir, 'state.json'), { parts: {} });
       const answers = [];
-      for (let part = 1; part <= count; part++) {
+      for (let part = 1; part <= needed; part++) {
         const saved = state.parts[part];
         const accepted = actual.answers[part - 1];
         // A POST may have succeeded before its response was lost. Reveal that
@@ -48,7 +49,7 @@ export async function rebuildDay(options) {
         if (accepted === undefined || (!saved?.correct && !reconciled)) break;
         answers.push(accepted);
       }
-      return { ...actual, answers, complete: actual.complete && answers.length === count };
+      return { ...actual, answers, complete: actual.complete && answers.length === needed, ...(needed === 1 ? { finalStar: true } : {}) };
     },
     input: () => client.input(year, day), // Never read legacy repository inputs.
     async submit(_year, _day, part, answer) {

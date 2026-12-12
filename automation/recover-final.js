@@ -3,13 +3,13 @@ import path from 'node:path';
 import { output } from './output.js';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { isFinalDay, completedEventYear } from './finale.js';
+import { canBeFinalDay, completedEventYear } from './finale.js';
 import { readPublishedArtifacts } from './runtime.js';
 import { solveDay } from './solver.js';
 
 // Explicit offline repair using a stored server response, not a simulated live login.
 export async function recoverFinal({ root, cache, year, day }) {
-  if (!isFinalDay(year, day)) throw new Error('Not a known final-star day');
+  if (!canBeFinalDay(year, day)) throw new Error('Not a known final-star day');
   const dir = path.join(cache, String(year), String(day));
   const stateText = await readFile(path.join(dir, 'state.json'), 'utf8');
   const puzzleText = await readFile(path.join(dir, 'puzzle.json'), 'utf8');

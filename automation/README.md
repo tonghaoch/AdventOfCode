@@ -99,7 +99,7 @@ npm run aoc -- solve --year 2024 --day 12 --attempts 5 --timeout 900
 - Without `--commit`, generated artifacts are still copied into the solution directory once AoC confirms the day is complete, but no commit is created.
 - Defaults: three cumulative Pi attempts per part, 600 seconds per call, and 30 seconds each for tests and solution execution. Batch mode stops at the first failure.
 - Wrong answers pause execution until the stored account-wide cooldown expires. Switching days does not bypass it.
-- Final-star actions are separate from computational parts. Known finales (2015-2024 Day 25 and 2025 Day 12) generate only Part 1. After its solution is verified and published, the existing workflow automatically checks and submits the final-star form when `--submit` is enabled. No extra command or routine human click is needed. Unknown event schedules require metadata review.
+- Final-star actions are separate from computational parts. Known historical finales (2015-2024 Day 25 and 2025 Day 12) and future-year finales detected dynamically from authenticated AoC page signals (non-editable level-2 claim form, awaiting-stars Part 2 page, single-answer completion, or matching-year event congratulations) generate only Part 1. After its solution is verified and published, the existing workflow automatically checks and submits the final-star form when `--submit` is enabled. No extra command or routine human click is needed. Future event lengths are never guessed from the latest released day.
 
 ## Waiting for a scheduled release
 
@@ -293,7 +293,7 @@ This feature was tested with mocked authenticated pages and submit responses, in
 
 ## Final-star recovery and year-end audit
 
-Final-day metadata lives in `automation/finale.js`; the latest released day is never assumed to be the finale. The parser recognizes event-wide congratulations separately from numeric answer acceptance, and checks the event year. Final-star status is stored in `state.finalStar`, not counted as a second computational problem. If a completion-only page omits Part 1's answer, the runner can retain matching accepted-answer evidence from the prior authenticated snapshot; otherwise it refuses publication rather than skipping verification.
+Historical final-day metadata lives in `automation/finale.js`, while future-year finales are detected dynamically from authenticated AoC page signals and cached state; the latest released day is never assumed to be the finale. The parser recognizes event-wide congratulations separately from numeric answer acceptance, and checks the event year. Final-star status is stored in `state.finalStar`, not counted as a second computational problem. If a completion-only page omits Part 1's answer, the runner can retain matching accepted-answer evidence from the prior authenticated snapshot; otherwise it refuses publication rather than skipping verification.
 
 For legacy runs that already received a successful final-star response but failed to recognize it, first review and install Part 1-only solution files, then recover from that stored response:
 

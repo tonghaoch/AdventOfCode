@@ -2,7 +2,7 @@ import path from 'node:path';
 import { output } from './output.js';
 import { createHash } from 'node:crypto';
 import { jsonRead, jsonWrite } from './runtime.js';
-import { isFinalDay, recordFinalStar } from './finale.js';
+import { canBeFinalDay, recordFinalStar } from './finale.js';
 import { parseSubmission } from './aoc.js';
 
 async function synchronize(cache, year, day, puzzle) {
@@ -28,7 +28,7 @@ async function synchronize(cache, year, day, puzzle) {
 // Internal finalization action, called by the existing solve/rebuild workflow.
 // Hidden form values stay in memory; no model, guessed answer, or extra CLI command.
 export async function claimFinalStar({ client, cache, year, day, allowSubmit = false, retryUncertain = false }) {
-  if (!isFinalDay(year, day)) throw new Error('Final-star action requires a known final day.');
+  if (!canBeFinalDay(year, day)) throw new Error('Final-star action requires a known final day.');
   const file = path.join(cache, String(year), String(day), 'final-claim.json');
   const record = await jsonRead(file, { attempts: 0 });
   const save = () => jsonWrite(file, record);

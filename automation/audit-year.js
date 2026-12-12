@@ -4,11 +4,27 @@ import { output } from './output.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { files, git, jsonRead } from './runtime.js';
-import { isFinalDay } from './finale.js';
+import { isFinalPuzzle, knownFinalDay } from './finale.js';
+
+export async function detectFinalDay({ cache, year }) {
+  const known = knownFinalDay(year);
+  if (known !== null) return known;
+  if (!Number.isInteger(year) || year < 2015) return null;
+  const bases = path.basename(cache) === 'rebuild-v1' ? [cache, path.dirname(cache)] : [cache];
+  for (const base of bases) {
+    for (let day = 25; day >= 1; day--) {
+      const dir = path.join(base, String(year), String(day));
+      const state = await jsonRead(path.join(dir, 'state.json'), null);
+      const puzzle = await jsonRead(path.join(dir, 'puzzle.json'), null);
+      if (state?.finalStar || (puzzle && isFinalPuzzle(puzzle, year, day))) return day;
+    }
+  }
+  return null;
+}
 
 // Read-only local audit. Refresh remote-tracking refs with git fetch before using it.
 export async function auditYear({ root, cache, year }) {
-  const lastDay = Array.from({ length: 25 }, (_, i) => i + 1).find(day => isFinalDay(year, day));
+  const lastDay = await detectFinalDay({ cache, year });
   if (!lastDay) throw new Error('No known event schedule; do not infer completion from released days.');
   let remoteKnown = false, ahead = null, behind = null;
   try {
