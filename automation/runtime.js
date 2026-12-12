@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile, writeFile, mkdir, rename, lstat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, lstat, open, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -9,11 +9,11 @@ export function safeEnv(forPi = false) {
   if (forPi) return Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AOC_|^NODE_OPTIONS$|^NODE_PATH$/i.test(key)));
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|SystemRoot|WINDIR|TEMP|TMP|PATHEXT)$/i.test(key)));
 }
-export function execute(command, args, { cwd, input = '', timeout = 30000, env = safeEnv(), maxBuffer = 2_000_000 } = {}) {
+export function execute(command, args, { cwd, input = '', timeout = 30000, timeoutMessage = 'Process timeout.', env = safeEnv(), maxBuffer = 2_000_000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '', err = '', failure;
-    const timer = setTimeout(() => { failure = new Error('Process timeout.'); child.kill(); }, timeout);
+    const timer = setTimeout(() => { failure = new Error(timeoutMessage); child.kill(); }, timeout);
     child.on('error', e => { clearTimeout(timer); reject(e); });
     for (const [stream, isError] of [[child.stdout, false], [child.stderr, true]]) stream.on('data', data => {
       if (isError) err += data; else out += data;
@@ -44,9 +44,95 @@ export function assertEnglishArtifacts(artifacts, keys = ['solution', 'tests', '
     if (cjk.test(artifacts[key] ?? '')) throw new Error(`Artifact ${key} contains non-English CJK text. Rewrite it in English before saving or publishing.`);
   }
 }
+function isPidAlive(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return error.code === 'EPERM'; }
+}
+export async function withRunLock(root, fn, { command = 'aoc', isAlive = isPidAlive } = {}) {
+  const lockPath = path.join(root, '.aoc', 'run.lock');
+  await mkdir(path.dirname(lockPath), { recursive: true });
+  let lock;
+  try { lock = await open(lockPath, 'wx', 0o600); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    let info = null;
+    try {
+      const raw = (await readFile(lockPath, 'utf8')).trim();
+      if (raw.startsWith('{')) info = JSON.parse(raw);
+      else if (/^\d+$/.test(raw)) info = { pid: Number(raw) };
+    } catch { /* ignore unreadable lock metadata */ }
+    const pid = Number(info?.pid);
+    if (Number.isInteger(pid) && pid > 0) {
+      const details = [info.command, info.startedAt ? `started ${info.startedAt}` : null].filter(Boolean).join(', ');
+      const suffix = details ? ` (${details})` : '';
+      if (isAlive(pid)) throw new Error(`Another run holds .aoc/run.lock (PID ${pid}${suffix ? `, ${details}` : ''}).`);
+      throw new Error(`Stale .aoc/run.lock found from PID ${pid}${suffix}, which is no longer running. Verify no run is active before removing it.`);
+    }
+    throw new Error('Another run holds .aoc/run.lock. After a crash, verify no run is active before removing it.');
+  }
+  try {
+    await lock.writeFile(`${JSON.stringify({ pid: process.pid, command, startedAt: new Date().toISOString() })}\n`);
+    return await fn();
+  } finally {
+    await lock.close();
+    await unlink(lockPath);
+  }
+}
+export function extractJsonObject(text) {
+  if (typeof text !== 'string') throw new Error('Model response must be text containing a JSON object.');
+  const trimmed = text.trim();
+  if (!trimmed) throw new Error('Model returned an empty response instead of a JSON object.');
+  const parseObject = raw => {
+    const value = JSON.parse(raw);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  };
+  try {
+    const direct = parseObject(trimmed);
+    if (direct) return direct;
+  } catch { /* fall through */ }
+  const blocks = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1].trim());
+  const parsedBlocks = [];
+  for (const block of blocks) {
+    try {
+      const value = parseObject(block);
+      if (value) parsedBlocks.push(value);
+    } catch { /* ignore non-JSON fences */ }
+  }
+  if (parsedBlocks.length === 1) return parsedBlocks[0];
+  if (parsedBlocks.length > 1) throw new Error('Ambiguous model response: multiple JSON objects found.');
+  const objects = [];
+  let depth = 0, start = -1, inString = false, escaped = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (depth === 0) {
+      if (ch === '{') { depth = 1; start = i; inString = false; escaped = false; }
+      continue;
+    }
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try {
+          const value = parseObject(trimmed.slice(start, i + 1));
+          if (value) objects.push(value);
+        } catch { /* ignore non-JSON braces */ }
+        start = -1;
+      }
+    }
+  }
+  if (objects.length === 1) return objects[0];
+  if (objects.length > 1) throw new Error('Ambiguous model response: multiple JSON objects found.');
+  throw new Error('Model response did not contain a valid JSON object.');
+}
 export function parseArtifacts(text, mode = 'full') {
-  const clean = text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
-  const value = JSON.parse(clean);
+  const value = extractJsonObject(text);
   const keys = mode === 'solve' ? ['solution'] : mode === 'finalize' ? ['tests', 'explanation'] : ['solution', 'tests', 'explanation'];
   for (const key of keys) {
     if (typeof value[key] !== 'string' || !value[key].trim() || value[key].length > 200000) throw new Error(`Invalid artifact: ${key}`);
@@ -71,24 +157,30 @@ export async function saveArtifacts(dir, artifacts) {
   await writeFile(path.join(dir, 'package.json'), '{"type":"module"}\n');
   for (const [i, value] of [artifacts.solution, artifacts.tests, artifacts.explanation].entries()) await writeFile(path.join(dir, files[i]), value);
 }
-export async function runTests(dir) {
+export async function runTests(dir, { timeout = 30000 } = {}) {
   // Node permissions reduce accidental filesystem/process access, NOT an OS sandbox.
   const permissions = ['--permission', `--allow-fs-read=${dir}`];
-  const report = await execute(process.execPath, [...permissions, '--test', '--test-isolation=none', '--test-reporter=tap', 'solution.test.js'], { cwd: dir });
+  const seconds = Math.max(1, Math.round(timeout / 1000));
+  const report = await execute(process.execPath, [...permissions, '--test', '--test-isolation=none', '--test-reporter=tap', 'solution.test.js'], {
+    cwd: dir, timeout, timeoutMessage: `Unit tests timed out after ${seconds}s.`,
+  });
   const namedTests = [...report.matchAll(/^# Subtest: (.+)$/gm)].map(m => m[1].trim());
   if (!/# pass [1-9]\d*/.test(report) || !/# fail 0\b/.test(report) || !namedTests.some(name => name !== 'solution.test.js')) throw new Error('No passing tests found.');
   return report;
 }
-export async function runSolution(dir, input, part) {
+export async function runSolution(dir, input, part, { timeout = 30000 } = {}) {
   const permissions = ['--permission', `--allow-fs-read=${dir}`];
+  const seconds = Math.max(1, Math.round(timeout / 1000));
   const script = `import { solve } from './solution.js'; let input=''; for await(const c of process.stdin) input+=c; const a=await solve(input,${part}); if(typeof a==='number'&&!Number.isSafeInteger(a)) throw Error('Unsafe numeric answer'); if(!['number','bigint','string'].includes(typeof a)) throw Error('Invalid answer type'); process.stdout.write(String(a));`;
-  const answer = (await execute(process.execPath, [...permissions, '--input-type=module', '-e', script], { cwd: dir, input })).trim();
+  const answer = (await execute(process.execPath, [...permissions, '--input-type=module', '-e', script], {
+    cwd: dir, input, timeout, timeoutMessage: `Solution timed out after ${seconds}s on puzzle input; optimize the algorithm.`,
+  })).trim();
   if (!answer || answer.length > 200 || /\s/.test(answer)) throw new Error('Answer must be a single nonempty token, at most 200 characters.');
   return answer;
 }
-export async function verify(dir, input, part, { runUnitTests = true } = {}) {
-  if (runUnitTests) await runTests(dir);
-  return runSolution(dir, input, part);
+export async function verify(dir, input, part, { runUnitTests = true, testTimeout = 30000, solutionTimeout = 30000 } = {}) {
+  if (runUnitTests) await runTests(dir, { timeout: testTimeout });
+  return runSolution(dir, input, part, { timeout: solutionTimeout });
 }
 export async function readPublishedArtifacts(root, year, day) {
   const dir = path.join(root, String(year), `Day${String(day).padStart(2, '0')}`);

@@ -4,7 +4,7 @@ import { output } from './output.js';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { canBeFinalDay, completedEventYear } from './finale.js';
-import { readPublishedArtifacts } from './runtime.js';
+import { readPublishedArtifacts, withRunLock } from './runtime.js';
 import { solveDay } from './solver.js';
 
 // Explicit offline repair using a stored server response, not a simulated live login.
@@ -33,10 +33,8 @@ async function main() {
   const { values } = parseArgs({ options: { cache: { type: 'string' }, year: { type: 'string' }, day: { type: 'string' } } });
   if (!values.cache) throw new Error('Specify --cache with the account cache directory, not a cookie');
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const { open, unlink } = await import('node:fs/promises');
-  const lockPath = path.join(root, '.aoc/run.lock');
-  const lock = await open(lockPath, 'wx');
-  try { await recoverFinal({ root, cache: path.resolve(values.cache), year: Number(values.year), day: Number(values.day) }); }
-  finally { await lock.close(); await unlink(lockPath); }
+  await withRunLock(root, () => recoverFinal({ root, cache: path.resolve(values.cache), year: Number(values.year), day: Number(values.day) }), {
+    command: `recover-final ${values.year} day ${values.day}`,
+  });
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { output.error(e.message); process.exitCode = 1; });

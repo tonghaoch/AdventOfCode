@@ -1,12 +1,12 @@
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { mkdir, open, unlink } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { AocClient } from './aoc.js';
 import { loadCredentials } from './credentials.js';
 import { setupCredentials } from './setup.js';
-import { ensureClean } from './runtime.js';
+import { ensureClean, withRunLock } from './runtime.js';
 import { solveDay } from './solver.js';
 import { diagnoseDay } from './doctor.js';
 import { auditYear, detectFinalDay } from './audit-year.js';
@@ -32,7 +32,8 @@ Configuration
 Credentials: run setup, or set AOC_SESSION and AOC_USER_AGENT (contact URL/email).
 setup also offers repository-local Git user.name/user.email configuration.
 Environment variables override the Git-ignored local .aoc/credentials.json.
-Pi uses github-copilot/gpt-6.2-astra (part 1: medium, part 2: high; speed-solve then finalize tests/docs) and local credentials, without extensions/tools.
+Pi uses ${DEFAULT_PROVIDER}/${DEFAULT_MODEL} (part 1: ${DEFAULT_THINKING}, part 2: ${PART2_THINKING}; speed-solve then finalize tests/docs) and local credentials, without extensions/tools.
+Optional env overrides: PI_AOC_PROVIDER, PI_AOC_MODEL, PI_AOC_THINKING, PI_AOC_PART2_THINKING.
 
 Options
 --attempts N       Maximum cumulative attempts per part (default 3)
@@ -142,12 +143,7 @@ async function main() {
         prepare: () => runner.start(), isPrepared: () => runner.isReady(), onEvent: timing.mark });
     }
     await mkdir(cache, { recursive: true });
-    const lockPath = path.join(root, '.aoc', 'run.lock');
-    let lock;
-    try { lock = await open(lockPath, 'wx', 0o600); }
-    catch (e) { if (e.code === 'EEXIST') throw new Error('Another run holds .aoc/run.lock. After a crash, verify no run is active before removing it.'); throw e; }
-    try {
-      await lock.writeFile(String(process.pid));
+    await withRunLock(root, async () => {
       cancellation.signal.throwIfAborted();
       if (values.commit) await ensureClean(root);
       // A validated direct puzzle GET replaces the old calendar preflight.
@@ -173,7 +169,7 @@ async function main() {
       cancellation.signal.throwIfAborted();
       timing.mark('run_finished', { status: 'complete' });
       output.success('Run finished. See per-day results above for local verification versus AoC acceptance. No push was performed.');
-    } finally { await lock.close(); await unlink(lockPath); }
+    }, { command: `${values.rebuild ? 'rebuild' : 'solve'} ${year}${batch ? '' : ` day ${day}`}` });
   } catch (error) {
     timing.mark('run_finished', { status: cancellation.signal.aborted ? 'cancelled' : 'failed' });
     throw normalizeCancellation(error, cancellation.signal);

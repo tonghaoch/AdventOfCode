@@ -128,7 +128,7 @@ The AoC cookie must remain valid when the release check occurs. Login and connec
 
 ### Warm workers and overlapping input download
 
-Production solve/rebuild reuses one Pi process per CLI run. SDK automatic provider-cache warming is disabled through a local settings-getter override, without changing global settings. The pinned SDK reads this option directly from global settings, so a generic merged-settings override is insufficient. SDK modules and model runtime stay loaded, but every task receives a fresh in-memory session; only explicitly supplied same-day previous artifacts provide solution context. Ordinary non-waiting runs start this worker lazily when generation is needed. The standalone worker and offline benchmark entry points retain their one-shot interface.
+Production solve/rebuild reuses one Pi process per CLI run. SDK automatic provider-cache warming is disabled through a local settings-getter override, without changing global settings. The pinned SDK reads this option directly from global settings, so a generic merged-settings override is insufficient. SDK modules and model runtime stay loaded, and the worker reuses one in-memory session across turns within the same `year-day` (adjusting `thinkingLevel` in place for Part 1, Part 2, and finalization). Moving to another day disposes the prior session so different days never share context, and any failed, aborted, or resumed task falls back to a fresh session with the full task payload. Optional `PI_AOC_PROVIDER`, `PI_AOC_MODEL`, `PI_AOC_THINKING`, and `PI_AOC_PART2_THINKING` environment variables override defaults without modifying source files or global Pi settings. Ordinary non-waiting runs start this worker lazily when generation is needed. The standalone worker and offline benchmark entry points retain their one-shot interface.
 
 As soon as a statement is available, generation starts without waiting for personal input. Input download proceeds concurrently with model inference, while a shared AoC request queue preserves serialized requests and the existing minimum interval. The input never goes to the model. Validation and submission still require a successfully loaded input.
 
@@ -311,6 +311,13 @@ node automation/audit-year.js --cache .aoc/ACCOUNT_HASH --year 2025
 ```
 
 The audit is read-only and compares cached completion, required solution files, current file contents in `HEAD`, and the last-fetched `origin/master`. It reports missing days, pending submissions, local commits, remote content matches, and ahead/behind counts without exposing answers or cookies. It does not contact AoC or automatically fetch Git refs. Check `completionEvidence` to distinguish live-derived cached state from offline recovery.
+
+To summarize per-day attempts, solve/finalization latency, TTFB, and token/cache metrics from local state and timing logs (also read-only, with no answers or credentials):
+
+```sh
+node automation/report-year.js --cache .aoc/ACCOUNT_HASH --year 2026
+node automation/report-year.js --cache .aoc/ACCOUNT_HASH --year 2026 --json
+```
 
 See the [2025 production retrospective](../benchmarks/2025-production-retrospective.md) for the completed run and its measurement limitations.
 
