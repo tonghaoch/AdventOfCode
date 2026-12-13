@@ -7,7 +7,11 @@
   },
   "scripts": {
     "aoc": "node automation/cli.js",
-    "test": "node --test automation/tests/*.test.js"
+    "audit": "node automation/audit-year.js",
+    "report": "node automation/report-year.js",
+    "test": "node --test \"automation/tests/*.test.js\"",
+    "test:solutions": "node --test \"202*/Day*/solution.test.js\"",
+    "test:all": "npm test && npm run test:solutions"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.6.0",

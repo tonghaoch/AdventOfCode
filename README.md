@@ -2,16 +2,17 @@
 
 JavaScript (Node.js ESM) solutions with a Pi-powered automation pipeline.
 
+- **2026:** Day 1-12 implementations, tests, and explanations are available under `2026/`.
 - **2025:** Day 1-12 implementations, tests, and explanations are available under `2025/`.
-- **2024:** Rebuilding all 25 days in JavaScript. The legacy Go implementation and its shared utilities have been removed from the current tree, not from Git history. See [2024/README.md](2024/README.md).
+- **2024:** Day 1-25 implementations, tests, and explanations are available under `2024/` (rebuilt in JavaScript; legacy Go files were removed from the current tree while keeping Git history intact). See [2024/README.md](2024/README.md).
 
 ## Setup
 
-Requires Node.js 24.11+ and locally configured Pi credentials for GitHub Copilot / GPT-6.2 Astra. The project uses `medium` reasoning effort for Part 1 and post-submission test/documentation finalization, and `high` for Part 2. During solving, only `solution.js` is generated before submission; `solution.test.js` and `README.md` are generated and verified after accepted answers before publication.
+Requires Node.js 24.11+ and locally configured Pi credentials for GitHub Copilot / GPT-6.2 Astra (overridable via `PI_AOC_PROVIDER`, `PI_AOC_MODEL`, `PI_AOC_THINKING`, and `PI_AOC_PART2_THINKING`). The project uses `medium` reasoning effort for Part 1 and post-submission test/documentation finalization, and `high` for Part 2, reusing one in-memory Pi session within each day while isolating different days. During solving, only `solution.js` is generated before submission; `solution.test.js` and `README.md` are generated and verified after accepted answers before publication.
 
 ```sh
 npm ci --ignore-scripts
-npm test
+npm run test:all
 npm run aoc -- setup
 npm run aoc -- --help
 ```
@@ -57,7 +58,7 @@ YYYY/DayXX/
   README.md         # English explanation and complexity analysis
 ```
 
-Run tests for a published day with `node --test YYYY/DayXX/solution.test.js`. Supply your private input to `solve(input, part)` as described in the automation guide.
+Run tests for a published day with `node --test YYYY/DayXX/solution.test.js`, or run every published solution test with `npm run test:solutions`. Supply your private input to `solve(input, part)` as described in the automation guide. To audit or summarize a year from local cache without network access, run `npm run audit -- --cache .aoc/ACCOUNT_HASH --year 2026` or `npm run report -- --cache .aoc/ACCOUNT_HASH --year 2026`.
 
 ## Repository policy
 

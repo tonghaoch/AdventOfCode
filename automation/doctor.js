@@ -1,13 +1,13 @@
 import path from 'node:path';
-import { jsonRead } from './runtime.js';
+import { accountCacheDir, dayCacheDir, jsonRead } from './runtime.js';
 
 // Read-only diagnosis: one authenticated puzzle GET, then a local state read.
 // No model invocation, answer POST, input download, state mutation, or Git action.
 export async function diagnoseDay({ client, cache, year, day }) {
   const puzzle = await client.puzzle(year, day);
-  const state = await jsonRead(path.join(cache, String(year), String(day), 'state.json'), { parts: {} });
-  const accountCache = path.basename(cache) === 'rebuild-v1' ? path.dirname(cache) : cache;
-  const claim = await jsonRead(path.join(accountCache, String(year), String(day), 'final-claim.json'), null);
+  const state = await jsonRead(path.join(dayCacheDir(cache, year, day), 'state.json'), { parts: {} });
+  const accountCache = accountCacheDir(cache);
+  const claim = await jsonRead(path.join(dayCacheDir(accountCache, year, day), 'final-claim.json'), null);
   const acceptedParts = puzzle.answers.map((_, i) => i + 1);
   const localParts = Object.entries(state.parts ?? {}).map(([part, p]) => ({
     part: Number(part), attempts: p.attempts, hasCandidate: !!p.candidate,

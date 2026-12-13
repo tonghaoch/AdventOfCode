@@ -52,7 +52,7 @@ test('unsafe, ambiguous, editable, and disabled claim forms are rejected', () =>
   ]) assert.throws(() => parseFinalClaimPage(readyHtml(bad), 2024, 25));
   assert.throws(() => parseFinalClaimPage(readyHtml(form).replace('class="user"', 'class="guest"'), 2024, 25), /Authenticated/);
   assert.throws(() => parseFinalClaimPage(doneHtml(2025), 2024, 25), /different year/);
-  assert.throws(() => parseFinalClaimPage(readyHtml(form), 2024, 24), /known final day/);
+  assert.throws(() => parseFinalClaimPage(readyHtml(form), 2024, 24), /eligible final day/);
 });
 test('one claim POST follows a safe redirect, confirms completion and synchronizes both modes', async t => {
   const f = await fixture(t);

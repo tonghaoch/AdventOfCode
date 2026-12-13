@@ -70,7 +70,7 @@ export function parseSubmission(html) {
 // Parse a dedicated final-star form, never an ordinary answer-entry form.
 // Hidden values remain in memory and are submitted verbatim, not guessed or logged.
 export function parseFinalClaimPage(html, year, day) {
-  if (!canBeFinalDay(year, day)) throw new Error('Final-star claiming requires a known final day.');
+  if (!canBeFinalDay(year, day)) throw new Error('Final-star claiming requires an eligible final day.');
   const $ = load(html);
   if (!$('.user').length) throw new Error('Authenticated AoC page required for final-star claiming.');
   const puzzle = parsePuzzle(html);
@@ -194,7 +194,7 @@ export class AocClient {
   }
   input(year, day) { return this.request(`/${year}/day/${day}/input`); }
   finalClaimPage(year, day) {
-    if (!canBeFinalDay(year, day)) throw new Error('Not a known final day.');
+    if (!canBeFinalDay(year, day)) throw new Error('Not an eligible final day.');
     return this.request(`/${year}/day/${day}`).then(html => parseFinalClaimPage(html, year, day));
   }
   async submit(year, day, part, answer) {

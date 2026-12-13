@@ -5,10 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { extractJsonObject, parseArtifacts, runTests, runSolution, saveArtifacts, withRunLock, jsonWrite } from '../runtime.js';
+import { accountCacheDir, dayCacheDir, extractJsonObject, isRebuildCache, parseArtifacts, rebuildCacheDir, runTests, runSolution, saveArtifacts, withRunLock, jsonWrite } from '../runtime.js';
 import { resolvePiSettings, thinkingForTask } from '../settings.js';
 import { createDaySessionRunner, promptFor, sessionKeyFor } from '../pi-worker.js';
 import { buildYearReport, renderYearReport } from '../report-year.js';
+import { parseCasesSpec } from '../model-benchmark.js';
 import { createOutput } from '../output.js';
 
 async function temp(t) {
@@ -243,4 +244,20 @@ test('buildYearReport aggregates state and timing logs without exposing answers 
   assert.ok(rendered.includes('AoC / Year Report / 2027'));
   assert.ok(rendered.includes('star:complete'));
   assert.ok(!(JSON.stringify(report) + rendered).includes('SECRET_'));
+});
+
+test('cache path helpers stay idempotent and model-benchmark respects detected future final days', () => {
+  const account = path.join('/tmp', '.aoc', '0123456789abcdef');
+  const rebuild = rebuildCacheDir(account);
+  assert.equal(isRebuildCache(account), false);
+  assert.equal(isRebuildCache(rebuild), true);
+  assert.equal(accountCacheDir(account), account);
+  assert.equal(accountCacheDir(rebuild), account);
+  assert.equal(rebuildCacheDir(rebuild), rebuild);
+  assert.equal(dayCacheDir(account, 2026, 12), path.join(account, '2026', '12'));
+
+  const cases2026 = parseCasesSpec('all', 2026, { finalDay: 12 });
+  assert.equal(cases2026.length, 23);
+  assert.deepEqual(cases2026.at(-1), { year: 2026, day: 12, part: 1 });
+  assert.deepEqual(parseCasesSpec('12', 2026, { finalDay: 12 }), [{ year: 2026, day: 12, part: 1 }]);
 });

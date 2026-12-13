@@ -5,6 +5,11 @@ import path from 'node:path';
 
 export const files = ['solution.js', 'solution.test.js', 'README.md'];
 export const worker = fileURLToPath(new URL('./pi-worker.js', import.meta.url));
+export const REBUILD_CACHE_DIR = 'rebuild-v1';
+export const isRebuildCache = cache => path.basename(cache) === REBUILD_CACHE_DIR;
+export const accountCacheDir = cache => (isRebuildCache(cache) ? path.dirname(cache) : cache);
+export const rebuildCacheDir = cache => path.join(accountCacheDir(cache), REBUILD_CACHE_DIR);
+export const dayCacheDir = (cache, year, day) => path.join(cache, String(year), String(day));
 export function safeEnv(forPi = false) {
   if (forPi) return Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AOC_|^NODE_OPTIONS$|^NODE_PATH$/i.test(key)));
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|SystemRoot|WINDIR|TEMP|TMP|PATHEXT)$/i.test(key)));

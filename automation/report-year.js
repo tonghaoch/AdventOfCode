@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { jsonRead } from './runtime.js';
+import { accountCacheDir, dayCacheDir, jsonRead } from './runtime.js';
 import { detectFinalDay } from './audit-year.js';
 import { output } from './output.js';
 
@@ -77,15 +77,16 @@ async function loadTimingsByDay(accountCache, year) {
 
 export async function buildYearReport({ cache, year }) {
   if (!Number.isInteger(year) || year < 2015) throw new Error('Invalid year.');
-  const accountCache = path.basename(cache) === 'rebuild-v1' ? path.dirname(cache) : cache;
+  const accountCache = accountCacheDir(cache);
   const finalDay = await detectFinalDay({ cache, year });
   const timingsByDay = await loadTimingsByDay(accountCache, year);
 
   let maxDay = finalDay ?? 0;
   if (!maxDay) {
     for (let day = 25; day >= 1; day--) {
-      const state = await jsonRead(path.join(cache, String(year), String(day), 'state.json'), null);
-      const puzzle = await jsonRead(path.join(cache, String(year), String(day), 'puzzle.json'), null);
+      const dir = dayCacheDir(cache, year, day);
+      const state = await jsonRead(path.join(dir, 'state.json'), null);
+      const puzzle = await jsonRead(path.join(dir, 'puzzle.json'), null);
       if (state || puzzle || timingsByDay.has(day)) { maxDay = day; break; }
     }
   }
@@ -93,7 +94,7 @@ export async function buildYearReport({ cache, year }) {
 
   const days = [];
   for (let day = 1; day <= maxDay; day++) {
-    const dir = path.join(cache, String(year), String(day));
+    const dir = dayCacheDir(cache, year, day);
     const state = await jsonRead(path.join(dir, 'state.json'), null);
     const puzzle = await jsonRead(path.join(dir, 'puzzle.json'), null);
     const isFinal = finalDay === day;

@@ -3,17 +3,17 @@ import path from 'node:path';
 import { output } from './output.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { files, git, jsonRead } from './runtime.js';
+import { accountCacheDir, dayCacheDir, files, git, isRebuildCache, jsonRead } from './runtime.js';
 import { isFinalPuzzle, knownFinalDay } from './finale.js';
 
 export async function detectFinalDay({ cache, year }) {
   const known = knownFinalDay(year);
   if (known !== null) return known;
   if (!Number.isInteger(year) || year < 2015) return null;
-  const bases = path.basename(cache) === 'rebuild-v1' ? [cache, path.dirname(cache)] : [cache];
+  const bases = isRebuildCache(cache) ? [cache, accountCacheDir(cache)] : [cache];
   for (const base of bases) {
     for (let day = 25; day >= 1; day--) {
-      const dir = path.join(base, String(year), String(day));
+      const dir = dayCacheDir(base, year, day);
       const state = await jsonRead(path.join(dir, 'state.json'), null);
       const puzzle = await jsonRead(path.join(dir, 'puzzle.json'), null);
       if (state?.finalStar || (puzzle && isFinalPuzzle(puzzle, year, day))) return day;
@@ -33,7 +33,7 @@ export async function auditYear({ root, cache, year }) {
     [behind, ahead] = (await git(root, ['rev-list', '--left-right', '--count', 'origin/master...HEAD'])).trim().split(/\s+/).map(Number);
   } catch { /* A repository without a fetched origin/master is still auditable locally. */ }
   const days = [];
-  const accountCache = path.basename(cache) === 'rebuild-v1' ? path.dirname(cache) : cache;
+  const accountCache = accountCacheDir(cache);
   for (let day = 1; day <= lastDay; day++) {
     const relative = `${year}/Day${String(day).padStart(2, '0')}`;
     const paths = files.map(file => `${relative}/${file}`);
@@ -45,11 +45,11 @@ export async function auditYear({ root, cache, year }) {
     const tracked = new Set((await git(root, ['ls-tree', '-r', '--name-only', 'HEAD', '--', ...paths])).trim().split('\n'));
     const committed = !missing.length && paths.every(file => tracked.has(file)) && !(await git(root, ['status', '--porcelain', '--', ...paths])).trim();
     const remoteMatches = remoteKnown && committed && !(await git(root, ['diff', '--name-only', 'HEAD', 'origin/master', '--', ...paths])).trim();
-    const dir = path.join(cache, String(year), String(day));
+    const dir = dayCacheDir(cache, year, day);
     const state = await jsonRead(path.join(dir, 'state.json'), { parts: {} });
     const puzzle = await jsonRead(path.join(dir, 'puzzle.json'), { answers: [] });
     const computationalParts = day === lastDay ? 1 : 2;
-    const claim = await jsonRead(path.join(accountCache, String(year), String(day), 'final-claim.json'), null);
+    const claim = await jsonRead(path.join(dayCacheDir(accountCache, year, day), 'final-claim.json'), null);
     days.push({ day, missing, committed: !!committed, remoteMatches: !!remoteMatches, publishedInState: !!state.published,
       cachedAcceptedParts: Math.min(puzzle.answers?.length || 0, computationalParts), computationalParts,
       pendingSubmissions: Object.values(state.parts ?? {}).filter(p => p.inflight).length + Number(!!claim?.inflight),

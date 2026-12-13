@@ -1,16 +1,16 @@
 import path from 'node:path';
 import { solveDay } from './solver.js';
 import { isFinalPuzzle } from './finale.js';
-import { jsonRead, jsonWrite, snapshotPublishedFiles, publish, verify } from './runtime.js';
+import { dayCacheDir, jsonRead, jsonWrite, rebuildCacheDir, snapshotPublishedFiles, publish, verify } from './runtime.js';
 
-export const rebuildCache = cache => path.join(cache, 'rebuild-v1');
+export const rebuildCache = cache => rebuildCacheDir(cache);
 
 // Reuse the tested solve state machine with a private accepted-answer oracle.
 // The model receives only puzzle articles and artifacts generated in this new run.
 export async function rebuildDay(options) {
   const { root, cache, client, year, day } = options;
   const runCache = rebuildCache(cache);
-  const dir = path.join(runCache, String(year), String(day));
+  const dir = dayCacheDir(runCache, year, day);
   const originalFile = path.join(dir, 'original-files.json');
   let original = await jsonRead(originalFile, null);
   if (!original) {
@@ -27,7 +27,7 @@ export async function rebuildDay(options) {
       options.onEvent?.('puzzle_received', { year, day });
     }
     if (actual.complete && actual.answers.length < count()) throw new Error('Completed puzzle lacks accepted answers; cannot safely rebuild.');
-    normal = await jsonRead(path.join(cache, String(year), String(day), 'state.json'), null);
+    normal = await jsonRead(path.join(dayCacheDir(cache, year, day), 'state.json'), null);
     for (const [part, value] of Object.entries(normal?.parts ?? {})) {
       if (value.inflight && !actual.complete && actual.answers[Number(part) - 1] === undefined) throw new Error('An uncertain normal-run submission exists. Reconcile it without --rebuild first.');
     }

@@ -1,13 +1,13 @@
 import path from 'node:path';
 import { output } from './output.js';
 import { createHash } from 'node:crypto';
-import { jsonRead, jsonWrite } from './runtime.js';
+import { dayCacheDir, jsonRead, jsonWrite, rebuildCacheDir } from './runtime.js';
 import { canBeFinalDay, recordFinalStar } from './finale.js';
 import { parseSubmission } from './aoc.js';
 
 async function synchronize(cache, year, day, puzzle) {
-  for (const base of [cache, path.join(cache, 'rebuild-v1')]) {
-    const dir = path.join(base, String(year), String(day));
+  for (const base of [cache, rebuildCacheDir(cache)]) {
+    const dir = dayCacheDir(base, year, day);
     let state = await jsonRead(path.join(dir, 'state.json'), null);
     if (!state && base !== cache) continue;
     state ??= { parts: {} };
@@ -28,8 +28,8 @@ async function synchronize(cache, year, day, puzzle) {
 // Internal finalization action, called by the existing solve/rebuild workflow.
 // Hidden form values stay in memory; no model, guessed answer, or extra CLI command.
 export async function claimFinalStar({ client, cache, year, day, allowSubmit = false, retryUncertain = false }) {
-  if (!canBeFinalDay(year, day)) throw new Error('Final-star action requires a known final day.');
-  const file = path.join(cache, String(year), String(day), 'final-claim.json');
+  if (!canBeFinalDay(year, day)) throw new Error('Final-star action requires an eligible final day.');
+  const file = path.join(dayCacheDir(cache, year, day), 'final-claim.json');
   const record = await jsonRead(file, { attempts: 0 });
   const save = () => jsonWrite(file, record);
   const page = await client.finalClaimPage(year, day);
@@ -52,8 +52,8 @@ export async function claimFinalStar({ client, cache, year, day, allowSubmit = f
   if (page.puzzle.complete) return allowSubmit ? complete(page.puzzle, false) : { status: 'complete', submitted: false };
   if (!allowSubmit) return { status: page.form ? 'ready' : 'not_ready', submitted: false };
   const legacyPending = [];
-  for (const base of [cache, path.join(cache, 'rebuild-v1')]) {
-    const state = await jsonRead(path.join(base, String(year), String(day), 'state.json'), null);
+  for (const base of [cache, rebuildCacheDir(cache)]) {
+    const state = await jsonRead(path.join(dayCacheDir(base, year, day), 'state.json'), null);
     if (state?.parts?.[2]?.inflight) legacyPending.push(state.parts[2].inflight);
   }
   if ((record.inflight || legacyPending.length) && !retryUncertain) throw new Error('Final-star submission outcome is uncertain. Online completion is not confirmed; no automatic retry. Review it before explicitly using --retry-uncertain for this day.');

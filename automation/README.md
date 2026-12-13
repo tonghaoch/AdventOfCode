@@ -359,4 +359,11 @@ Historical reports are now documented in English, but their original measurement
 
 ## Tests
 
-`npm test` uses mocked AoC clients and temporary Git repositories. It covers parsing, two-part workflows, submissions, recovery, cooldown, attempt limits, BigInt, empty-test rejection, filesystem permissions, language guards, and the Git file allowlist. It does not call models, submit real answers, or create commits in this repository.
+`npm test` uses mocked AoC clients and temporary Git repositories. It covers parsing, two-part workflows, submissions, recovery, cooldown, attempt limits, BigInt, empty-test rejection, filesystem permissions, language guards, and the Git file allowlist. It does not call models, submit real answers, or create commits in this repository. Use `npm run test:solutions` to verify every published `YYYY/DayXX/solution.test.js`, or `npm run test:all` to run both suites.
+
+## Module overview
+
+Production files remain in `automation/` alongside frozen offline evaluation entry points referenced by historical reports in `benchmarks/`:
+
+- **Production pipeline**: `cli.js`, `solver.js`, `rebuild.js`, `aoc.js`, `wait.js`, `finale.js`, `final-claim.js`, `recover-final.js`, `doctor.js`, `audit-year.js`, `report-year.js`, `pi-runner.js`, `pi-worker.js`, `runtime.js`, `settings.js`, `worker-settings.js`, `credentials.js`, `setup.js`, `git-identity.js`, `output.js`, `timing.js`, `cancellation.js`, `network-error.js`, `preview-output.js`.
+- **Offline evaluation & benchmarks**: `benchmark.js`, `dataset-2025.js`, `complete-day10.js`, `evaluate-2025.js`, `evaluation-worker.js`, `selftest-tool.js`, `model-benchmark.js`, `model-benchmark-worker.js`.

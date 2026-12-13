@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { createOutput, output } from './output.js';
 import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from './runtime.js';
 import { isFinalDay, knownFinalDay } from './finale.js';
+import { detectFinalDay } from './audit-year.js';
 
 const progress = createOutput({ stdout: process.stderr });
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -58,16 +59,17 @@ export function parseModelSpec(spec, defaultThinking = 'medium') {
   };
 }
 
-export function parseCasesSpec(spec, year) {
+export function parseCasesSpec(spec, year, { finalDay = null } = {}) {
+  const resolvedFinalDay = finalDay ?? knownFinalDay(year);
   if (!spec || spec === 'screen') {
     if (year !== 2025) throw new Error('The "screen" preset is only defined for year 2025; pass --cases all or explicit day:part pairs.');
     return DEFAULT_2025_SCREEN_CASES;
   }
   if (spec === 'all') {
-    const maxDay = knownFinalDay(year) ?? 25;
+    const maxDay = resolvedFinalDay ?? 25;
     const cases = [];
     for (let day = 1; day <= maxDay; day++) {
-      const parts = isFinalDay(year, day) ? [1] : [1, 2];
+      const parts = (resolvedFinalDay === day || isFinalDay(year, day)) ? [1] : [1, 2];
       for (const part of parts) cases.push({ year, day, part });
     }
     return cases;
@@ -78,7 +80,8 @@ export function parseCasesSpec(spec, year) {
     const y = match[1] ? Number(match[1]) : year;
     const day = Number(match[2]);
     if (match[3]) return [{ year: y, day, part: Number(match[3]) }];
-    return (isFinalDay(y, day) ? [1] : [1, 2]).map(part => ({ year: y, day, part }));
+    const isFinale = (y === year && resolvedFinalDay === day) || isFinalDay(y, day);
+    return (isFinale ? [1] : [1, 2]).map(part => ({ year: y, day, part }));
   }).flat();
 }
 
@@ -314,7 +317,8 @@ async function main() {
   const cacheDir = values.cache ? path.resolve(values.cache) : await detectAccountCache();
   const modelSpecs = (values.models ? values.models.split(',').map(s => s.trim()).filter(Boolean) : DEFAULT_MODELS)
     .map(spec => parseModelSpec(spec, values.thinking));
-  const rawCases = parseCasesSpec(values.cases, year);
+  const detectedFinalDay = await detectFinalDay({ cache: cacheDir, year });
+  const rawCases = parseCasesSpec(values.cases, year, { finalDay: detectedFinalDay });
 
   progress.title(`AoC / Offline Model Benchmark / ${runId}`);
   progress.field('Cases', `${rawCases.length} (${rawCases.map(c => `${c.year}d${c.day}p${c.part}`).join(', ')})`);
