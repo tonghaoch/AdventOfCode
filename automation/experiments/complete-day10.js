@@ -1,10 +1,10 @@
 import { readFile, writeFile, mkdir, cp, rename, rm, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
-import { output } from './output.js';
+import { output } from '../output.js';
 import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 import { root, dataDir, hash } from './dataset-2025.js';
-import { jsonRead, jsonWrite } from './runtime.js';
+import { jsonRead, jsonWrite } from '../runtime.js';
 
 export const sourceUrl = 'https://forge.winters.house/ada/aoc-2025/raw/commit/b9ce8890cb0f786e921747cc4bd4791ec04daef3/10/README.md';
 export const sourceHash = '9ea3e07f30bc6b620739b3417d787d3402b5a13ded57cbbc62436ae2d0310a20';

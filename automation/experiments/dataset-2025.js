@@ -1,12 +1,12 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { output } from './output.js';
+import { output } from '../output.js';
 import { fileURLToPath } from 'node:url';
-import { jsonRead, jsonWrite } from './runtime.js';
+import { jsonRead, jsonWrite } from '../runtime.js';
 import { load } from 'cheerio';
 
-export const root = fileURLToPath(new URL('../', import.meta.url));
+export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const dataDir = path.join(root, '.aoc/datasets/2025-v2');
 export const hash = value => createHash('sha256').update(value).digest('hex');
 export const protocolPath = path.join(root, 'benchmarks/2025-protocol.json');

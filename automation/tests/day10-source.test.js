@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { extractPartTwo, normalizeStatement, sourceHash } from '../complete-day10.js';
-import { selectParts } from '../evaluate-2025.js';
-import { hash } from '../dataset-2025.js';
+import { extractPartTwo, normalizeStatement, sourceHash } from '../experiments/complete-day10.js';
+import { selectParts } from '../experiments/evaluate-2025.js';
+import { hash } from '../experiments/dataset-2025.js';
 
 test('normalization ignores markup without changing words and numbers', () => {
   assert.equal(normalizeStatement('# Synthetic test\n```txt\n[1,2]\n```'), normalizeStatement('Synthetic test [1,2]'));

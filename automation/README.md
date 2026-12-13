@@ -319,7 +319,7 @@ node automation/report-year.js --cache .aoc/ACCOUNT_HASH --year 2026
 node automation/report-year.js --cache .aoc/ACCOUNT_HASH --year 2026 --json
 ```
 
-See the [2025 production retrospective](../benchmarks/2025-production-retrospective.md) for the completed run and its measurement limitations.
+See the [2025 production retrospective](../benchmarks/2025-production-retrospective.md) and [2026 production retrospective](../benchmarks/2026-production-retrospective.md) for completed production runs and their measurement limitations.
 
 ## Security boundaries and limitations
 
@@ -334,7 +334,7 @@ See the [2025 production retrospective](../benchmarks/2025-production-retrospect
 ## Offline evaluation
 
 ```sh
-node automation/benchmark.js
+node automation/experiments/benchmark.js
 ```
 
 The 2023 pilot uses six fixed Part 1 statements and paired GitHub inputs/assertions. No AoC cookie or answer submission is needed, and reference data is never sent to the model. See the [2023 report](../benchmarks/2023-part1-pilot.md).
@@ -342,8 +342,8 @@ The 2023 pilot uses six fixed Part 1 statements and paired GitHub inputs/asserti
 ### 2025 development and self-testing
 
 ```sh
-node automation/dataset-2025.js
-node automation/evaluate-2025.js
+node automation/experiments/dataset-2025.js
+node automation/experiments/evaluate-2025.js
 ```
 
 Whole-day splits and budgets are in `benchmarks/2025-protocol.json`. The runner does not execute holdout cases; unreviewed Part 2 statements remain blocked. The evaluation compares single generation with a restricted `self_test` agent, without changing the production worker's tool permissions.
@@ -351,8 +351,8 @@ Whole-day splits and budgets are in `benchmarks/2025-protocol.json`. The runner 
 The [development report](../benchmarks/2025-development-pilot.md) records the initial `2025-v2` dataset: 23 paired input/answer parts, 13 approved statements, and three tested development parts. A complete Day 10 Part 2 mirror was added in `2025-v3`, bringing approved statements to 14; see the [separate follow-up](../benchmarks/2025-day10-part2.md).
 
 ```sh
-node automation/complete-day10.js
-node automation/evaluate-2025.js --protocol benchmarks/2025-day10-part2-protocol.json
+node automation/experiments/complete-day10.js
+node automation/experiments/evaluate-2025.js --protocol benchmarks/2025-day10-part2-protocol.json
 ```
 
 Historical reports are now documented in English, but their original measurements and private artifacts are unchanged. Those runs used the previous explanation-language prompt. The English-only policy changes the worker fingerprint: use a **new protocol ID** for new inference, never delete old ledgers to mix versions. Existing reports remain available for inspection.
@@ -363,7 +363,5 @@ Historical reports are now documented in English, but their original measurement
 
 ## Module overview
 
-Production files remain in `automation/` alongside frozen offline evaluation entry points referenced by historical reports in `benchmarks/`:
-
-- **Production pipeline**: `cli.js`, `solver.js`, `rebuild.js`, `aoc.js`, `wait.js`, `finale.js`, `final-claim.js`, `recover-final.js`, `doctor.js`, `audit-year.js`, `report-year.js`, `pi-runner.js`, `pi-worker.js`, `runtime.js`, `settings.js`, `worker-settings.js`, `credentials.js`, `setup.js`, `git-identity.js`, `output.js`, `timing.js`, `cancellation.js`, `network-error.js`, `preview-output.js`.
-- **Offline evaluation & benchmarks**: `benchmark.js`, `dataset-2025.js`, `complete-day10.js`, `evaluate-2025.js`, `evaluation-worker.js`, `selftest-tool.js`, `model-benchmark.js`, `model-benchmark-worker.js`.
+- **Production pipeline (`automation/`)**: `cli.js`, `solver.js`, `rebuild.js`, `aoc.js`, `wait.js`, `finale.js`, `final-claim.js`, `recover-final.js`, `doctor.js`, `audit-year.js`, `report-year.js`, `pi-runner.js`, `pi-worker.js`, `runtime.js`, `settings.js`, `worker-settings.js`, `credentials.js`, `setup.js`, `git-identity.js`, `output.js`, `timing.js`, `cancellation.js`, `network-error.js`, `preview-output.js`.
+- **Offline evaluation & benchmarks (`automation/experiments/`)**: `benchmark.js`, `dataset-2025.js`, `complete-day10.js`, `evaluate-2025.js`, `evaluation-worker.js`, `selftest-tool.js`, `model-benchmark.js`, `model-benchmark-worker.js` (historical reports in `benchmarks/` remain frozen and cite their original paths).

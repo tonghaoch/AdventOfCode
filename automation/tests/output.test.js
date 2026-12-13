@@ -131,13 +131,15 @@ test('static preview exercises every status without side effects or secrets', ()
 });
 
 test('automation human logs use the shared formatter while worker protocols remain raw', async () => {
-  const files = (await readdir(new URL('../', import.meta.url))).filter(file => file.endsWith('.js'));
-  for (const file of files) {
-    const source = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
-    assert.ok(!/console\.(log|warn|error)\s*\(/.test(source), `${file} bypasses the formatter`);
+  for (const rel of ['../', '../experiments/']) {
+    const files = (await readdir(new URL(rel, import.meta.url))).filter(file => file.endsWith('.js'));
+    for (const file of files) {
+      const source = await readFile(new URL(`${rel}${file}`, import.meta.url), 'utf8');
+      assert.ok(!/console\.(log|warn|error)\s*\(/.test(source), `${rel}${file} bypasses the formatter`);
+    }
   }
   const worker = await readFile(new URL('../pi-worker.js', import.meta.url), 'utf8');
-  const evaluation = await readFile(new URL('../evaluation-worker.js', import.meta.url), 'utf8');
+  const evaluation = await readFile(new URL('../experiments/evaluation-worker.js', import.meta.url), 'utf8');
   assert.match(worker, /process\.stdout\.write\(JSON\.stringify/);
   assert.match(evaluation, /process\.stdout\.write\(JSON\.stringify/);
 });

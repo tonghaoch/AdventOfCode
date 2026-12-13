@@ -6,13 +6,13 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createOutput, output } from './output.js';
-import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from './runtime.js';
-import { isFinalDay, knownFinalDay } from './finale.js';
-import { detectFinalDay } from './audit-year.js';
+import { createOutput, output } from '../output.js';
+import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from '../runtime.js';
+import { isFinalDay, knownFinalDay } from '../finale.js';
+import { detectFinalDay } from '../audit-year.js';
 
 const progress = createOutput({ stdout: process.stderr });
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const workerPath = fileURLToPath(new URL('./model-benchmark-worker.js', import.meta.url));
 
 export const DEFAULT_MODELS = [

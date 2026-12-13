@@ -1,7 +1,7 @@
 // Isolated one-shot model-benchmark worker: no tools, no AoC cookie, no filesystem/shell access.
 import { readFileSync } from 'node:fs';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
-import { parseArtifacts } from './runtime.js';
+import { parseArtifacts } from '../runtime.js';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
 const { provider, model: modelId, thinking, task } = input;

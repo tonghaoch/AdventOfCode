@@ -9,7 +9,7 @@ import { accountCacheDir, dayCacheDir, extractJsonObject, isRebuildCache, parseA
 import { resolvePiSettings, thinkingForTask } from '../settings.js';
 import { createDaySessionRunner, promptFor, sessionKeyFor } from '../pi-worker.js';
 import { buildYearReport, renderYearReport } from '../report-year.js';
-import { parseCasesSpec } from '../model-benchmark.js';
+import { parseCasesSpec } from '../experiments/model-benchmark.js';
 import { createOutput } from '../output.js';
 
 async function temp(t) {

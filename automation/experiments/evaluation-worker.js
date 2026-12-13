@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
-import { DEFAULT_PROVIDER, DEFAULT_MODEL, DEFAULT_THINKING } from './settings.js';
+import { DEFAULT_PROVIDER, DEFAULT_MODEL, DEFAULT_THINKING } from '../settings.js';
 import { createSelfTestTool } from './selftest-tool.js';
-import { parseArtifacts } from './runtime.js';
+import { parseArtifacts } from '../runtime.js';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
 if (!['single', 'selftest'].includes(input.arm)) throw new Error('Invalid evaluation arm');

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractStatement, extractAnswer } from '../dataset-2025.js';
-import { makeTask, summarizeArm } from '../evaluate-2025.js';
-import { createSelfTestTool } from '../selftest-tool.js';
+import { extractStatement, extractAnswer } from '../experiments/dataset-2025.js';
+import { makeTask, summarizeArm } from '../experiments/evaluate-2025.js';
+import { createSelfTestTool } from '../experiments/selftest-tool.js';
 import { readFile } from 'node:fs/promises';
 
 test('whole-day split is disjoint and complete; pilot excludes holdout', async () => {

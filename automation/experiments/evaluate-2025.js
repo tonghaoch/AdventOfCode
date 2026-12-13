@@ -1,10 +1,10 @@
 import { readFile, mkdir, open, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { createOutput, output } from './output.js';
+import { createOutput, output } from '../output.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { root, dataDir as defaultDataDir, protocolPath, hash } from './dataset-2025.js';
-import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from './runtime.js';
+import { execute, safeEnv, jsonRead, jsonWrite, saveArtifacts, verify } from '../runtime.js';
 
 const progress = createOutput({ stdout: process.stderr });
 
@@ -35,7 +35,7 @@ async function main() {
   if (protocol.maxSelfTestsPerSession !== 3 || protocol.arms.join(',') !== 'single,selftest') throw new Error('Unsupported worker budget/config');
   const worker = fileURLToPath(new URL('./evaluation-worker.js', import.meta.url));
   const fingerprint = hash(JSON.stringify({ protocol, manifest }) + (await Promise.all([
-    'evaluation-worker.js', 'selftest-tool.js', 'runtime.js', 'settings.js', 'evaluate-2025.js',
+    'experiments/evaluation-worker.js', 'experiments/selftest-tool.js', 'runtime.js', 'settings.js', 'experiments/evaluate-2025.js',
   ].map(f => readFile(path.join(root, 'automation', f), 'utf8')))).join('\n') + await readFile(path.join(root, 'package-lock.json'), 'utf8'));
   const dir = path.join(root, '.aoc/evaluations', protocol.id);
   await mkdir(dir, { recursive: true });

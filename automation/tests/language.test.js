@@ -32,7 +32,7 @@ test('published artifact loader preserves reviewed English files', async t => {
   assert.deepEqual(await readPublishedArtifacts(root, 2025, 1), artifacts);
 });
 test('both model prompts explicitly require English', async () => {
-  for (const name of ['pi-worker.js', 'evaluation-worker.js']) {
+  for (const name of ['pi-worker.js', 'experiments/evaluation-worker.js']) {
     const text = await readFile(new URL(`../${name}`, import.meta.url), 'utf8');
     assert.match(text, /original English Markdown/);
     assert.match(text, /must be in English/);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize } from '../benchmark.js';
+import { summarize } from '../experiments/benchmark.js';
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING, PART2_THINKING, thinkingForTask } from '../settings.js';
 
 test('project pins requested model and per-part reasoning effort', () => {

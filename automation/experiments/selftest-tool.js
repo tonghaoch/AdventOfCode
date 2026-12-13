@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Type } from 'typebox';
-import { saveArtifacts, runTests } from './runtime.js';
+import { saveArtifacts, runTests } from '../runtime.js';
 
 // Only accepts code strings; no paths, commands, hidden inputs, or expected answers.
 export function createSelfTestTool(limit = 3) {

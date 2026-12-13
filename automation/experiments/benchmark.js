@@ -1,15 +1,15 @@
 // Offline, no-cookie benchmark. Reference answers NEVER enter generate().
 import { readFile, writeFile, mkdir, open, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { createOutput, output } from './output.js';
+import { createOutput, output } from '../output.js';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { load } from 'cheerio';
-import { generate, saveArtifacts, verify, jsonRead, jsonWrite } from './runtime.js';
-import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from './settings.js';
+import { generate, saveArtifacts, verify, jsonRead, jsonWrite } from '../runtime.js';
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, DEFAULT_THINKING } from '../settings.js';
 
 const progress = createOutput({ stdout: process.stderr });
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const base = path.join(root, '.aoc', 'benchmark', '2023-part1-pilot-v1');
 const revision = 'b5d0e7174867376590824db91057aac21f11f8f4';
 const repo = 'fornwall/advent-of-code';
